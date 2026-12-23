@@ -6,6 +6,8 @@ import { parseLocationParts, parseKwNumber } from './parser.js';
 
 let allRecordsRef = [];
 let filteredRecordsRef = [];
+let currentPage = 1;
+const PAGE_SIZE = 10;
 let onEditCallback = null;
 let onDeleteCallback = null;
 
@@ -118,7 +120,8 @@ function populateDynamicFilterOptions(records) {
   provSel.value = curProv;
 }
 
-function applyFiltersAndRender() {
+function applyFiltersAndRender(resetPage = true) {
+  if (resetPage) currentPage = 1;
   const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
   const fStatus = document.getElementById('filterStatus')?.value || '';
   const fProv = document.getElementById('filterProvince')?.value || '';
@@ -155,18 +158,33 @@ function applyFiltersAndRender() {
 function renderTableRows(rows) {
   const tbody = document.getElementById('registrantsTableBody');
   const countEl = document.getElementById('tableCountText');
+  const paginationBar = document.getElementById('paginationBar');
   if (!tbody) return;
 
+  const totalFiltered = rows.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / PAGE_SIZE));
+  if (currentPage > totalPages) currentPage = totalPages;
+  if (currentPage < 1) currentPage = 1;
+
+  const startIdx = (currentPage - 1) * PAGE_SIZE;
+  const endIdx = Math.min(startIdx + PAGE_SIZE, totalFiltered);
+  const pageRows = rows.slice(startIdx, endIdx);
+
   if (countEl) {
-    countEl.textContent = `แสดง ${rows.length.toLocaleString('th-TH')} จาก ${allRecordsRef.length.toLocaleString('th-TH')} รายการ`;
+    if (totalFiltered === 0) {
+      countEl.textContent = `แสดง 0 จาก ${allRecordsRef.length.toLocaleString('th-TH')} รายการ`;
+    } else {
+      countEl.textContent = `แสดง ${(startIdx + 1).toLocaleString('th-TH')}–${endIdx.toLocaleString('th-TH')} จาก ${totalFiltered.toLocaleString('th-TH')} รายการ (ทั้งหมดในระบบ ${allRecordsRef.length.toLocaleString('th-TH')} รายการ)`;
+    }
   }
 
-  if (!rows.length) {
+  if (!pageRows.length) {
     tbody.innerHTML = '<tr><td colspan="15" class="empty-cell">ไม่พบข้อมูลที่ตรงกับเงื่อนไข</td></tr>';
+    if (paginationBar) paginationBar.hidden = true;
     return;
   }
 
-  tbody.innerHTML = rows
+  tbody.innerHTML = pageRows
     .map(
       (r) => `
       <tr>
@@ -218,6 +236,61 @@ function renderTableRows(rows) {
       }
     });
   });
+
+  renderPagination(totalFiltered, totalPages);
+}
+
+function renderPagination(totalFiltered, totalPages) {
+  const bar = document.getElementById('paginationBar');
+  const info = document.getElementById('paginationInfo');
+  const controls = document.getElementById('paginationControls');
+  if (!bar || !info || !controls) return;
+
+  if (totalFiltered <= PAGE_SIZE) {
+    bar.hidden = true;
+    return;
+  }
+
+  bar.hidden = false;
+  info.textContent = `หน้า ${currentPage.toLocaleString('th-TH')} จาก ${totalPages.toLocaleString('th-TH')} (แสดงหน้าละ ${PAGE_SIZE} รายการ)`;
+
+  const pages = buildPageNumbers(currentPage, totalPages);
+  let html = `<button type="button" class="page-btn" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>← ก่อนหน้า</button>`;
+
+  for (const p of pages) {
+    if (p === '...') {
+      html += '<span class="page-ellipsis">...</span>';
+    } else {
+      html += `<button type="button" class="page-btn ${p === currentPage ? 'active' : ''}" data-page="${p}">${p}</button>`;
+    }
+  }
+
+  html += `<button type="button" class="page-btn" data-page="${currentPage + 1}" ${currentPage === totalPages ? 'disabled' : ''}>หน้าถัดไป →</button>`;
+  controls.innerHTML = html;
+
+  controls.querySelectorAll('button[data-page]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = Number(btn.dataset.page);
+      if (!isNaN(target) && target >= 1 && target <= totalPages && target !== currentPage) {
+        currentPage = target;
+        renderTableRows(filteredRecordsRef);
+      }
+    });
+  });
+}
+
+function buildPageNumbers(current, total) {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  if (current > 3) pages.push('...');
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  for (let i = start; i <= end; i++) pages.push(i);
+  if (current < total - 2) pages.push('...');
+  pages.push(total);
+  return pages;
 }
 
 function openEditModal(rec) {
