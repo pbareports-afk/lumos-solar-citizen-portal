@@ -1,16 +1,24 @@
 /**
  * File Extractor (Browser-side, 100% Free)
- * - PDF: Uses pdf.js to render every page at high resolution (JPEG) + extracts embedded text if available
+ * - PDF:
+ *    - 'auto': Extracts every embedded screenshot XObject directly at full original resolution!
+ *      (So a PDF page with 4 pasted screenshots automatically splits into 4 crisp individual images.)
+ *      Falls back to rendering the page if no embedded images are found.
+ *    - 'grid-2x2': Slices each PDF page into 4 quadrants (Top-Left, Top-Right, Bottom-Left, Bottom-Right)
+ *    - 'split-2v': Slices each PDF page into Top & Bottom halves
+ *    - 'split-2h': Slices each PDF page into Left & Right halves
+ *    - 'full-page': Renders each PDF page as a single image
  * - Word (.docx): Uses JSZip to extract every embedded screenshot in word/media/* in document order
  * - Images (PNG/JPG/WEBP): Converts directly to optimized base64
  */
 
-export async function extractImagesFromFile(file, onProgress = () => {}) {
+export async function extractImagesFromFile(file, onProgress = () => {}, options = {}) {
+  const pdfMode = options.pdfMode || 'auto';
   const name = file.name || 'file';
   const lower = name.toLowerCase();
 
   if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
-    return extractFromPdf(file, onProgress);
+    return extractFromPdf(file, onProgress, options);
   }
 
   if (
@@ -27,7 +35,8 @@ export async function extractImagesFromFile(file, onProgress = () => {}) {
   throw new Error(`ไม่รองรับไฟล์ประเภทนี้: ${name} (รองรับเฉพาะ .pdf, .docx, .png, .jpg)`);
 }
 
-async function extractFromPdf(file, onProgress) {
+async function extractFromPdf(file, onProgress, options = {}) {
+  const pdfMode = options.pdfMode || 'auto';
   if (!window.pdfjsLib) {
     throw new Error('ไม่สามารถโหลดไลบรารี pdf.js ได้ กรุณาตรวจสอบอินเทอร์เน็ต');
   }
@@ -35,42 +44,253 @@ async function extractFromPdf(file, onProgress) {
   const arrayBuffer = await file.arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
   const totalPages = pdf.numPages;
+  const startPage = Math.max(1, Math.min(totalPages, parseInt(options.pageStart, 10) || 1));
+  const endPage = Math.max(startPage, Math.min(totalPages, parseInt(options.pageEnd, 10) || totalPages));
   const items = [];
 
-  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-    onProgress(`กำลังแปลงไฟล์ PDF: ${file.name} (หน้า ${pageNum}/${totalPages})`);
+  for (let pageNum = startPage; pageNum <= endPage; pageNum++) {
+    onProgress(`กำลังอ่านไฟล์ PDF: ${file.name} (หน้า ${pageNum}/${endPage} จากทั้งหมด ${totalPages} หน้า)`);
     const page = await pdf.getPage(pageNum);
 
-    // Check if PDF page already has selectable Thai text (rare for screenshots, but instant if present)
-    let embeddedText = '';
-    try {
-      const textContent = await page.getTextContent();
-      embeddedText = textContent.items.map((it) => it.str).join('\n').trim();
-    } catch {
-      embeddedText = '';
+    // Mode 1: Auto — Try extracting individual embedded screenshot images directly from PDF XObjects!
+    if (pdfMode === 'auto') {
+      const embeddedImgs = await extractEmbeddedImagesFromPdfPage(page);
+      if (embeddedImgs.length > 0) {
+        for (let idx = 0; idx < embeddedImgs.length; idx++) {
+          const normalized = await normalizeImageForOcr(embeddedImgs[idx]);
+          items.push({
+            sourceLabel: `${file.name} (หน้า ${pageNum} - รูปที่ ${idx + 1})`,
+            dataUrl: normalized.dataUrl,
+            mimeType: normalized.mimeType,
+            directText: ''
+          });
+        }
+        continue;
+      }
     }
 
-    // Render at crisp scale (2.0x) for accurate Thai OCR
-    const viewport = page.getViewport({ scale: 2.0 });
+    // Check selectable text layer (only for full-page / auto fallback when no embedded images)
+    let embeddedText = '';
+    if (pdfMode === 'auto' || pdfMode === 'full-page') {
+      try {
+        const textContent = await page.getTextContent();
+        embeddedText = textContent.items.map((it) => it.str).join('\n').trim();
+      } catch {
+        embeddedText = '';
+      }
+    }
+
+    // Render full page at high resolution (higher scale when slicing into 2, 4, or 6 pieces)
+    const scale =
+      pdfMode === 'grid-2x3'
+        ? 3.0
+        : pdfMode === 'grid-2x2'
+        ? 2.8
+        : pdfMode === 'split-2v' || pdfMode === 'split-2h'
+        ? 2.4
+        : 2.2;
+    const viewport = page.getViewport({ scale });
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     canvas.width = viewport.width;
     canvas.height = viewport.height;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     await page.render({ canvasContext: ctx, viewport }).promise;
 
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-
-    items.push({
-      sourceLabel: `${file.name} (หน้า ${pageNum})`,
-      dataUrl,
-      mimeType: 'image/jpeg',
-      // Only trust embeddedText if it actually contains the CB- request ID
-      directText: /CB-[A-Z0-9]{6,}/i.test(embeddedText) ? embeddedText : ''
-    });
+    if (pdfMode === 'grid-2x3') {
+      const slices = sliceCanvasGrid(canvas, 2, 3);
+      slices.forEach((dataUrl, i) => {
+        if (!isMostlyBlankCanvasData(dataUrl)) {
+          items.push({
+            sourceLabel: `${file.name} (หน้า ${pageNum} - ช่อง ${i + 1})`,
+            dataUrl,
+            mimeType: 'image/jpeg',
+            directText: ''
+          });
+        }
+      });
+    } else if (pdfMode === 'grid-2x2') {
+      const slices = sliceCanvasGrid(canvas, 2, 2);
+      slices.forEach((dataUrl, i) => {
+        if (!isMostlyBlankCanvasData(dataUrl)) {
+          items.push({
+            sourceLabel: `${file.name} (หน้า ${pageNum} - ช่อง ${i + 1})`,
+            dataUrl,
+            mimeType: 'image/jpeg',
+            directText: ''
+          });
+        }
+      });
+    } else if (pdfMode === 'split-2v') {
+      const slices = sliceCanvasGrid(canvas, 1, 2);
+      slices.forEach((dataUrl, i) => {
+        items.push({
+          sourceLabel: `${file.name} (หน้า ${pageNum} - ${i === 0 ? 'ครึ่งบน' : 'ครึ่งล่าง'})`,
+          dataUrl,
+          mimeType: 'image/jpeg',
+          directText: ''
+        });
+      });
+    } else if (pdfMode === 'split-2h') {
+      const slices = sliceCanvasGrid(canvas, 2, 1);
+      slices.forEach((dataUrl, i) => {
+        items.push({
+          sourceLabel: `${file.name} (หน้า ${pageNum} - ${i === 0 ? 'ครึ่งซ้าย' : 'ครึ่งขวา'})`,
+          dataUrl,
+          mimeType: 'image/jpeg',
+          directText: ''
+        });
+      });
+    } else {
+      items.push({
+        sourceLabel: `${file.name} (หน้า ${pageNum})`,
+        dataUrl: canvas.toDataURL('image/jpeg', 0.92),
+        mimeType: 'image/jpeg',
+        directText: /CB-[A-Z0-9]{6,}/i.test(embeddedText) ? embeddedText : ''
+      });
+    }
   }
 
   return items;
+}
+
+/**
+ * Extracts all embedded screenshot images (XObjects) from a PDF page at original full resolution.
+ * Filters out tiny icons/logos (< 220px).
+ */
+async function extractEmbeddedImagesFromPdfPage(page) {
+  try {
+    const OPS = window.pdfjsLib.OPS;
+    const opList = await page.getOperatorList();
+    const seenNames = new Set();
+    const results = [];
+
+    for (let i = 0; i < opList.fnArray.length; i++) {
+      const fn = opList.fnArray[i];
+      if (
+        fn !== OPS.paintImageXObject &&
+        fn !== OPS.paintJpegXObject &&
+        fn !== OPS.paintInlineImageXObject
+      ) {
+        continue;
+      }
+
+      let imgObj = null;
+      if (fn === OPS.paintInlineImageXObject) {
+        imgObj = opList.argsArray[i][0];
+      } else {
+        const imgName = opList.argsArray[i][0];
+        if (!imgName || seenNames.has(imgName)) continue;
+        seenNames.add(imgName);
+        imgObj = await getPdfObjSafe(page, imgName);
+      }
+
+      if (!imgObj || !imgObj.width || !imgObj.height) continue;
+      // Ignore tiny icons, badges, or thin lines
+      if (imgObj.width < 220 || imgObj.height < 220) continue;
+
+      const dataUrl = pdfImageObjectToDataUrl(imgObj);
+      if (dataUrl) {
+        results.push(dataUrl);
+      }
+    }
+
+    return results;
+  } catch (err) {
+    console.warn('PDF embedded image extraction fallback:', err);
+    return [];
+  }
+}
+
+function getPdfObjSafe(page, name) {
+  return new Promise((resolve) => {
+    const timeout = setTimeout(() => resolve(null), 1500);
+    try {
+      const store = name.startsWith('g_') ? page.commonObjs : page.objs;
+      store.get(name, (obj) => {
+        clearTimeout(timeout);
+        resolve(obj || null);
+      });
+    } catch {
+      clearTimeout(timeout);
+      resolve(null);
+    }
+  });
+}
+
+function pdfImageObjectToDataUrl(imgObj) {
+  const { width, height } = imgObj;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+
+  if (imgObj.bitmap) {
+    ctx.drawImage(imgObj.bitmap, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', 0.94);
+  }
+
+  if (imgObj.data) {
+    const src = imgObj.data;
+    const imgData = ctx.createImageData(width, height);
+    const dst = imgData.data;
+    const pixelCount = width * height;
+
+    if (src.length === pixelCount * 4) {
+      dst.set(src);
+    } else if (src.length === pixelCount * 3) {
+      for (let p = 0, s = 0, d = 0; p < pixelCount; p++, s += 3, d += 4) {
+        dst[d] = src[s];
+        dst[d + 1] = src[s + 1];
+        dst[d + 2] = src[s + 2];
+        dst[d + 3] = 255;
+      }
+    } else if (src.length === pixelCount) {
+      for (let p = 0, d = 0; p < pixelCount; p++, d += 4) {
+        const v = src[p];
+        dst[d] = v;
+        dst[d + 1] = v;
+        dst[d + 2] = v;
+        dst[d + 3] = 255;
+      }
+    } else {
+      return null;
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.94);
+  }
+
+  return null;
+}
+
+function sliceCanvasGrid(sourceCanvas, cols, rows) {
+  const slices = [];
+  const sw = Math.floor(sourceCanvas.width / cols);
+  const sh = Math.floor(sourceCanvas.height / rows);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const sub = document.createElement('canvas');
+      sub.width = sw;
+      sub.height = sh;
+      const sctx = sub.getContext('2d');
+      sctx.fillStyle = '#FFFFFF';
+      sctx.fillRect(0, 0, sw, sh);
+      sctx.drawImage(sourceCanvas, c * sw, r * sh, sw, sh, 0, 0, sw, sh);
+      slices.push(sub.toDataURL('image/jpeg', 0.92));
+    }
+  }
+  return slices;
+}
+
+function isMostlyBlankCanvasData(dataUrl) {
+  // Very small JPEG (< 6KB) is almost certainly an empty white quadrant
+  return !dataUrl || dataUrl.length < 8000;
 }
 
 async function extractFromDocx(file, onProgress) {
@@ -82,10 +302,8 @@ async function extractFromDocx(file, onProgress) {
   const arrayBuffer = await file.arrayBuffer();
   const zip = await window.JSZip.loadAsync(arrayBuffer);
 
-  // Try to preserve exact order of images as they appear in word/document.xml
   const orderedPaths = await getDocxImageOrder(zip);
 
-  // Collect all image files inside word/media/
   const allMediaPaths = [];
   zip.forEach((relativePath, zipEntry) => {
     if (!zipEntry.dir && /^word\/media\/.+\.(png|jpe?g|webp|bmp)$/i.test(relativePath)) {
@@ -93,7 +311,6 @@ async function extractFromDocx(file, onProgress) {
     }
   });
 
-  // Merge orderedPaths first, then any remaining media files sorted naturally
   const finalPaths = [];
   const seen = new Set();
   for (const p of orderedPaths) {
@@ -126,7 +343,6 @@ async function extractFromDocx(file, onProgress) {
     const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
     const base64 = await entry.async('base64');
 
-    // Skip tiny icons (< 8KB) that are clearly not registrant screenshots
     if (base64.length < 10000) continue;
 
     imgIndex++;
@@ -203,9 +419,6 @@ function readFileAsDataUrl(file) {
   });
 }
 
-/**
- * Resize overly huge images (max width 1800px) and output clean JPEG for fast GAS upload
- */
 function normalizeImageForOcr(dataUrl) {
   return new Promise((resolve) => {
     const img = new Image();

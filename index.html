@@ -232,14 +232,33 @@
         <section class="view" id="view-import">
           <div class="import-grid">
             <div class="card">
-              <div class="card-header">
+              <div class="card-header wrap">
                 <div>
                   <h2 class="card-title">อัปโหลดไฟล์ PDF, Word (.docx) หรือรูปแคป</h2>
-                  <p class="card-sub">ระบบจะแตกภาพแคปหน้าจอทุกหน้าและดึงข้อมูลทั้ง 17 ช่องให้อัตโนมัติ (ฟรี 100% ผ่าน Google Drive OCR)</p>
+                  <p class="card-sub">รองรับหน้า PDF ที่มีรูปแคปหลายคนในหน้าเดียว (เช่น 4 คน/หน้า) — แยกภาพทีละคนให้อัตโนมัติ ฟรี 100% ผ่าน Google Drive OCR</p>
                 </div>
-                <div class="ocr-engine-pill" id="ocrEnginePill">
-                  <i data-lucide="cpu"></i>
-                  <span>Google Drive OCR (ฟรี)</span>
+                <div class="review-actions">
+                  <label class="duplicate-select-wrap">
+                    <span>โหมดแยกภาพ PDF:</span>
+                    <select id="pdfModeSelect" class="select-input">
+                      <option value="auto" selected>อัตโนมัติ (ดึงรูปที่แปะในหน้าแยกทีละคน)</option>
+                      <option value="grid-2x3">แบ่ง 6 ช่องต่อหน้า (ตาราง 2×3)</option>
+                      <option value="grid-2x2">แบ่ง 4 ช่องต่อหน้า (ตาราง 2×2)</option>
+                      <option value="split-2v">แบ่ง 2 ช่องต่อหน้า (บน-ล่าง)</option>
+                      <option value="split-2h">แบ่ง 2 ช่องต่อหน้า (ซ้าย-ขวา)</option>
+                      <option value="full-page">ทั้งหน้า (1 คนต่อหน้า)</option>
+                    </select>
+                  </label>
+                  <label class="duplicate-select-wrap" title="ระบุช่วงหน้าสำหรับ PDF ที่มีหลายสิบหน้า (เว้นว่าง = ทำทุกหน้า)">
+                    <span>หน้า PDF:</span>
+                    <input type="number" id="pdfStartPage" class="select-input" style="width: 68px;" min="1" placeholder="เริ่ม" />
+                    <span>-</span>
+                    <input type="number" id="pdfEndPage" class="select-input" style="width: 68px;" min="1" placeholder="ถึง" />
+                  </label>
+                  <div class="ocr-engine-pill" id="ocrEnginePill">
+                    <i data-lucide="cpu"></i>
+                    <span>Google Drive OCR (ฟรี)</span>
+                  </div>
                 </div>
               </div>
 
@@ -275,7 +294,10 @@
               <div class="progress-panel" id="progressPanel" hidden>
                 <div class="progress-header">
                   <span class="progress-label" id="progressLabel">กำลังเตรียมไฟล์...</span>
-                  <span class="progress-pct" id="progressPct">0%</span>
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <span class="progress-pct" id="progressPct">0%</span>
+                    <button type="button" class="btn btn-sm btn-danger" id="stopImportBtn" hidden>หยุด</button>
+                  </div>
                 </div>
                 <div class="progress-track">
                   <div class="progress-bar" id="progressBar" style="width: 0%"></div>

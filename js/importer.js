@@ -10,6 +10,7 @@ let reviewItems = [];
 let getExistingIdsFn = () => new Set();
 let onSavedCallback = null;
 let showToastFn = () => {};
+let abortImportFlag = false;
 
 export function initImporterModule({ getExistingIds, onSaved, showToast }) {
   getExistingIdsFn = getExistingIds;
@@ -62,6 +63,10 @@ export function initImporterModule({ getExistingIds, onSaved, showToast }) {
   });
 
   document.getElementById('saveBatchBtn')?.addEventListener('click', handleSaveBatch);
+  document.getElementById('stopImportBtn')?.addEventListener('click', () => {
+    abortImportFlag = true;
+    showToastFn('กำลังหยุดการอ่านข้อมูล... รายการที่ดึงแล้วจะยังคงอยู่ในตารางด้านล่าง', 'warning');
+  });
 
   // Image zoom modal close
   const imageModal = document.getElementById('imageModal');
@@ -110,11 +115,23 @@ async function handleFiles(files) {
   const extractedPages = [];
 
   // Step 1: Extract all images from PDF / Word / Image files
+  abortImportFlag = false;
+  const stopBtn = document.getElementById('stopImportBtn');
+  if (stopBtn) stopBtn.hidden = false;
+
+  const pdfMode = document.getElementById('pdfModeSelect')?.value || 'auto';
+  const pageStart = document.getElementById('pdfStartPage')?.value || '';
+  const pageEnd = document.getElementById('pdfEndPage')?.value || '';
+
   for (const file of files) {
     try {
-      const pages = await extractImagesFromFile(file, (msg) => {
-        progressDetail.textContent = msg;
-      });
+      const pages = await extractImagesFromFile(
+        file,
+        (msg) => {
+          progressDetail.textContent = msg;
+        },
+        { pdfMode, pageStart, pageEnd }
+      );
       extractedPages.push(...pages);
     } catch (err) {
       showToastFn(err.message || `ไม่สามารถอ่านไฟล์ ${file.name}`, 'error');
@@ -123,6 +140,7 @@ async function handleFiles(files) {
 
   if (extractedPages.length === 0) {
     progressPanel.hidden = true;
+    if (stopBtn) stopBtn.hidden = true;
     return;
   }
 
@@ -135,41 +153,52 @@ async function handleFiles(files) {
     );
   }
 
-  // Step 2: Run OCR on each extracted page/image
+  // Step 2: Run OCR with 3 parallel workers for 3x faster batch processing
   let done = 0;
   let successRecords = 0;
+  let nextIdx = 0;
+  const CONCURRENCY = connected ? 3 : 1;
 
-  for (const page of extractedPages) {
-    done++;
-    const pct = Math.round((done / extractedPages.length) * 100);
-    progressLabel.textContent = `กำลังดึงข้อมูล (${done}/${extractedPages.length})`;
-    progressPct.textContent = `${pct}%`;
-    progressBar.style.width = `${pct}%`;
-    progressDetail.textContent = `กำลังอ่านข้อความจาก: ${page.sourceLabel}`;
+  async function worker() {
+    while (!abortImportFlag) {
+      const currentIdx = nextIdx++;
+      if (currentIdx >= extractedPages.length) break;
+      const page = extractedPages[currentIdx];
 
-    let rawText = page.directText || '';
-
-    if (!rawText && connected) {
-      try {
-        rawText = await runGoogleDriveOcr(page.dataUrl, page.mimeType);
-      } catch (ocrErr) {
-        showToastFn(`OCR ล้มเหลว (${page.sourceLabel}): ${ocrErr.message}`, 'error');
+      let rawText = page.directText || '';
+      if (!rawText && connected) {
+        try {
+          rawText = await runGoogleDriveOcr(page.dataUrl, page.mimeType);
+        } catch (ocrErr) {
+          showToastFn(`OCR ล้มเหลว (${page.sourceLabel}): ${ocrErr.message}`, 'error');
+        }
       }
-    }
 
-    const parsedList = parseRegistrantsFromOcrText(rawText, page.sourceLabel);
-    parsedList.forEach((rec) => {
-      reviewItems.push({
-        ...rec,
-        _previewUrl: page.dataUrl
+      const parsedList = parseRegistrantsFromOcrText(rawText, page.sourceLabel);
+      parsedList.forEach((rec) => {
+        reviewItems.push({
+          ...rec,
+          _previewUrl: page.dataUrl
+        });
+        successRecords++;
       });
-      successRecords++;
-    });
 
-    renderReviewTable();
+      done++;
+      const pct = Math.round((done / extractedPages.length) * 100);
+      progressLabel.textContent = `กำลังดึงข้อมูล (${done}/${extractedPages.length} รูป -> ได้แล้ว ${successRecords} คน)`;
+      progressPct.textContent = `${pct}%`;
+      progressBar.style.width = `${pct}%`;
+      progressDetail.textContent = `ล่าสุด: ${page.sourceLabel}`;
+      renderReviewTable();
+    }
   }
 
-  progressLabel.textContent = `ประมวลผลเสร็จสิ้น (${extractedPages.length} รูป -> ${successRecords} รายการ)`;
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, extractedPages.length) }, () => worker()));
+
+  if (stopBtn) stopBtn.hidden = true;
+  progressLabel.textContent = abortImportFlag
+    ? `หยุดชั่วคราวแล้ว (อ่านไปแล้ว ${done}/${extractedPages.length} รูป -> ${successRecords} รายการ)`
+    : `ประมวลผลเสร็จสิ้น (${extractedPages.length} รูป -> ${successRecords} รายการ)`;
   progressDetail.textContent = 'กรุณาตรวจสอบความถูกต้องในตารางด้านล่าง แล้วกด "บันทึกลง Google Sheet"';
   showToastFn(`ดึงข้อมูลสำเร็จ ${successRecords} รายการ`, 'success');
 }
