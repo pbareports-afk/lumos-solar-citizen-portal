@@ -92,8 +92,12 @@ function renderCharts(records) {
     }
   });
 
-  // 2. System Size (kW)
-  const sizeCounts = countBy(records, (r) => r.systemSize || (r.systemSizeKw ? `${r.systemSizeKw} kW` : 'ไม่ระบุ'));
+  // 2. System Size (kW) — shorten verbose "ยังไม่ระบุ ให้ผู้ให้บริการช่วยประเมิน" for clean chart axis labels
+  const sizeCounts = countBy(records, (r) => {
+    const raw = String(r.systemSize || '').trim();
+    if (!raw || raw.startsWith('ยังไม่ระบุ')) return 'ยังไม่ระบุ';
+    return r.systemSizeKw ? `${r.systemSizeKw} kW` : raw;
+  });
   const sortedSizes = Object.entries(sizeCounts).sort((a, b) => {
     const numA = parseFloat(a[0]) || 9999;
     const numB = parseFloat(b[0]) || 9999;
