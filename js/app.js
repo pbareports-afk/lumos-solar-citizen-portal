@@ -18,7 +18,7 @@ import {
 import { renderDashboard } from './dashboard.js';
 import { initTableModule, setTableRecords, exportToExcel } from './table.js';
 import { initImporterModule, renderReviewTable } from './importer.js';
-import { normalizeThaiProvince, parseLocationParts } from './parser.js';
+import { normalizeThaiProvince, parseLocationParts, cleanAndNormalizeRecord } from './parser.js';
 
 const VIEW_META = {
   dashboard: {
@@ -274,25 +274,39 @@ async function handleCleanupData() {
     (r) => !String(r.fullName || '').trim() && !String(r.phone || '').trim() && !/^CB-/i.test(String(r.requestId || '').trim())
   );
 
+  const CHECK_FIELDS = [
+    'status',
+    'phone',
+    'location',
+    'district',
+    'province',
+    'installType',
+    'systemSize',
+    'excessPower',
+    'bankLoan',
+    'callbackTime',
+    'confirmDeadline',
+    'viewableUntil',
+    'interestConfirmedDate',
+    'provider'
+  ];
+
   const recordsToFix = [];
   for (const r of rawRecords) {
     if (emptyManualRows.includes(r)) continue;
-    const fixedProv = normalizeThaiProvince(r.province || parseLocationParts(r.location).province);
-    if (fixedProv && fixedProv !== r.province) {
-      let fixedLoc = r.location || '';
-      if (r.province && fixedLoc.includes(r.province)) {
-        fixedLoc = fixedLoc.replace(r.province, fixedProv);
-      }
-      recordsToFix.push({ ...r, province: fixedProv, location: fixedLoc });
+    const cleaned = cleanAndNormalizeRecord(r);
+    const changed = CHECK_FIELDS.some((f) => String(r[f] || '') !== String(cleaned[f] || ''));
+    if (changed) {
+      recordsToFix.push(cleaned);
     }
   }
 
   if (emptyManualRows.length === 0 && recordsToFix.length === 0) {
-    showToast('ข้อมูลใน Google Sheet สะอาดเรียบร้อยแล้ว ไม่มีแถวว่างหรือชื่อจังหวัดเพี้ยน', 'success');
+    showToast('ข้อมูลใน Google Sheet สะอาดเรียบร้อยแล้ว ไม่มีแถวว่างหรือคำผิด', 'success');
     return;
   }
 
-  const msg = `พบข้อมูลที่ต้องทำความสะอาดใน Google Sheet:\n- แถวว่าง (MANUAL-...): ${emptyManualRows.length} แถว\n- ชื่อจังหวัดที่ OCR อ่านเพี้ยน: ${recordsToFix.length} รายการ\n\nยืนยันให้ระบบซ่อมแซมและลบแถวว่างอัตโนมัติ?`;
+  const msg = `พบข้อมูลที่ต้องทำความสะอาดใน Google Sheet:\n- แถวว่าง (MANUAL-...): ${emptyManualRows.length} แถว\n- รายการที่มีคำผิด/ชื่อจังหวัดเพี้ยน: ${recordsToFix.length} รายการ\n\nยืนยันให้ระบบซ่อมแซมและลบแถวว่างอัตโนมัติ?`;
   if (!confirm(msg)) return;
 
   const btn = document.getElementById('cleanupDataBtn');

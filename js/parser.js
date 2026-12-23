@@ -191,7 +191,7 @@ function parseSingleBlock(block, sourceFile) {
     provider = providerMatch[1].replace(/ดู[คำค่า]ขออื่น.*$/, '').trim();
   }
 
-  return {
+  return cleanAndNormalizeRecord({
     requestId,
     status,
     fullName,
@@ -211,7 +211,190 @@ function parseSingleBlock(block, sourceFile) {
     provider,
     sourceFile,
     _rawText: block
-  };
+  });
+}
+
+/**
+ * Comprehensive Thai OCR auto-correction across all 14 registrant fields.
+ * Used both automatically after OCR and via the "ซ่อมคำผิดทั้งหมด" button before saving.
+ */
+export function cleanAndNormalizeRecord(rec) {
+  const fixBase = (v) =>
+    String(v === undefined || v === null ? '' : v)
+      .replace(/\u200B|\uFEFF/g, '')
+      .replace(/\u0E4D\u0E32/g, 'ำ')
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+
+  const out = { ...rec };
+
+  // 1. Request ID
+  out.requestId = fixBase(out.requestId).toUpperCase().replace(/\s+/g, '');
+
+  // 2. Status
+  out.status = normalizeStatus(fixBase(out.status));
+
+  // 3. Full name
+  out.fullName = fixBase(out.fullName).replace(/[่้๊๋]า/g, (m) => m); // keep person names untouched except Sara Am/spaces
+
+  // 4. Phone or Email
+  const rawContact = fixBase(out.phone);
+  if (rawContact.includes('@')) {
+    out.phone = rawContact.replace(/\s+/g, '').toLowerCase();
+  } else if (rawContact) {
+    out.phone = formatThaiPhone(rawContact);
+  } else {
+    out.phone = '';
+  }
+
+  // 5. Location, District, Province (77 official Thai provinces)
+  let loc = fixBase(out.location)
+    .replace(/อ\.\s+/g, 'อ.')
+    .replace(/จ\.\s+/g, 'จ.');
+  const parts = parseLocationParts(loc);
+  const fixedProv = normalizeThaiProvince(out.province || parts.province);
+  if (fixedProv) {
+    // Replace misspelled province inside location string too
+    const rawProvMatch = loc.match(/(?:จ\.|จังหวัด)\s*([^\s,]+)/);
+    if (rawProvMatch && rawProvMatch[1] !== fixedProv) {
+      loc = loc.replace(rawProvMatch[1], fixedProv);
+    }
+  }
+  out.location = loc;
+  out.district = fixBase(parts.district || out.district);
+  out.province = fixedProv || fixBase(out.province);
+
+  // 6. Install Type
+  out.installType = normalizeInstallType(fixBase(out.installType));
+
+  // 7. System Size & kW
+  out.systemSize = normalizeSystemSize(fixBase(out.systemSize));
+  out.systemSizeKw = parseKwNumber(out.systemSize);
+
+  // 8. Excess Power
+  out.excessPower = normalizeExcessPower(fixBase(out.excessPower));
+
+  // 9. Bank Loan
+  out.bankLoan = normalizeBankLoan(fixBase(out.bankLoan));
+
+  // 10. Callback Time
+  out.callbackTime = normalizeCallbackTime(fixBase(out.callbackTime));
+
+  // 11-13. Dates
+  out.confirmDeadline = normalizeThaiDateStr(fixBase(out.confirmDeadline).replace(/\s*หากเลยกำหนด.*$/, '').trim());
+  out.viewableUntil = normalizeThaiDateStr(fixBase(out.viewableUntil));
+  out.interestConfirmedDate = normalizeThaiDateStr(fixBase(out.interestConfirmedDate));
+
+  // 14. Provider
+  const provStr = fixBase(out.provider);
+  if (/ลูมอส|P00777|lumos/i.test(provStr)) {
+    out.provider = 'บริษัท ลูมอส โซลาร์ จำกัด (P00777)';
+  } else {
+    out.provider = provStr;
+  }
+
+  return out;
+}
+
+function normalizeStatus(val) {
+  if (!val) return '';
+  const folded = stripToneMarks(val).replace(/\s+/g, '');
+  for (const st of KNOWN_STATUSES) {
+    if (stripToneMarks(st) === folded) return st;
+  }
+  if (folded.includes('ติดตอแลว')) return 'ติดต่อแล้ว';
+  if (folded.includes('รอติดตอ')) return 'รอติดต่อ';
+  if (folded.includes('ยงไมติดตอ')) return 'ยังไม่ติดต่อ';
+  if (folded.includes('ยืนยนแลว')) return 'ยืนยันแล้ว';
+  return val;
+}
+
+function normalizeInstallType(val) {
+  if (!val) return '';
+  const f = stripToneMarks(val).replace(/\s+/g, '');
+  if (f.includes('ยงไมระบ') || f === 'ไมระบ') return 'ยังไม่ระบุ';
+
+  let v = val
+    .replace(/บนหล[ั]?ง[คก]า/g, 'บนหลังคา')
+    .replace(/พ[ืี][้]?นด[ิี]น/g, 'พื้นดิน')
+    .replace(/เมท[ั]?ล[ชซ][ีิ][ทต]/g, 'เมทัลชีท')
+    .replace(/ส[ั]?งกะส[ีิ][่]?/g, 'สังกะสี')
+    .replace(/กระเบ[ืี][้]?องซ[ีิ]แพ[็]?ค/g, 'กระเบื้องซีแพค')
+    .replace(/กระเบ[ืี][้]?องลอนค[ูุ][่]?/g, 'กระเบื้องลอนคู่')
+    .replace(/กระเบ[ืี][้]?อง/g, 'กระเบื้อง')
+    .replace(/บนหลังคา\s*[·•\-\.,]\s*/g, 'บนหลังคา · ')
+    .replace(/บนหลังคา\s+(?=เมทัลชีท|สังกะสี|กระเบื้อง)/g, 'บนหลังคา · ');
+  return v.trim();
+}
+
+function normalizeSystemSize(val) {
+  if (!val) return '';
+  const f = stripToneMarks(val);
+  if (f.includes('ยงไมระบ') && f.includes('ประเมิน')) {
+    return 'ยังไม่ระบุ ให้ผู้ให้บริการช่วยประเมิน';
+  }
+  if (f.replace(/\s+/g, '') === 'ยงไมระบ') {
+    return 'ยังไม่ระบุ';
+  }
+  const kw = val.match(/^(\d+(?:\.\d+)?)\s*k\s*w$/i);
+  if (kw) return `${kw[1]} kW`;
+  return val;
+}
+
+function normalizeExcessPower(val) {
+  if (!val) return '';
+  const f = stripToneMarks(val).replace(/\s+/g, '');
+  if (f.includes('ยงไมระบ') || f === 'ไมระบ') return 'ยังไม่ระบุ';
+  if (f.includes('ไมขาย')) return 'ไม่ขายไฟ';
+  if (f.includes('ขายไ') || f === 'ขาย') return 'ขายไฟ';
+  return val;
+}
+
+function normalizeBankLoan(val) {
+  if (!val) return '';
+  const f = stripToneMarks(val).replace(/\s+/g, '');
+  if (f.includes('ยงไมระบ') || f === 'ไมระบ') return 'ยังไม่ระบุ';
+  if (f.includes('ไมขอสินเช')) return 'ไม่ขอสินเชื่อ';
+  if (f.includes('อาคารสงเคราะห') || f.includes('ธอส')) {
+    return 'ขอสินเชื่อ · ธนาคารอาคารสงเคราะห์ (ธอส.)';
+  }
+  if (f.includes('กสิกร')) return 'ขอสินเชื่อ · ธนาคารกสิกรไทย';
+  if (f.includes('ไทยพาณิชย') || f.includes('SCB')) return 'ขอสินเชื่อ · ธนาคารไทยพาณิชย์';
+  if (f.includes('กรุงไทย')) return 'ขอสินเชื่อ · ธนาคารกรุงไทย';
+  if (f.includes('กรุงเทพ')) return 'ขอสินเชื่อ · ธนาคารกรุงเทพ';
+  if (f.includes('ขอสินเช')) return val.replace(/ขอสินเช[ืี][่]?อ/g, 'ขอสินเชื่อ');
+  return val;
+}
+
+function normalizeCallbackTime(val) {
+  if (!val) return '';
+  const f = stripToneMarks(val).replace(/\s+/g, '');
+  if (f.includes('ยงไมระบ') || f === 'ไมระบ') return 'ยังไม่ระบุ';
+  return val
+    .replace(/ช[่]?วงเช[้]?า/g, 'ช่วงเช้า')
+    .replace(/ช[่]?วงบ[่]?าย/g, 'ช่วงบ่าย')
+    .replace(/ช[่]?วงเย[็]?น/g, 'ช่วงเย็น')
+    .replace(/(\d{1,2}\.\d{2})\s*-\s*(\d{1,2}\.\d{2})\s*น\.?/g, '$1-$2 น.');
+}
+
+function normalizeThaiDateStr(val) {
+  if (!val) return '';
+  return val
+    .replace(/ธ\.?\s*ค\.?/g, 'ธ.ค.')
+    .replace(/ม\.?\s*ค\.?/g, 'ม.ค.')
+    .replace(/ก\.?\s*พ\.?/g, 'ก.พ.')
+    .replace(/ม[ีิ]\.?\s*ค\.?/g, 'มี.ค.')
+    .replace(/เม\.?\s*ย\.?/g, 'เม.ย.')
+    .replace(/พ\.?\s*ค\.?/g, 'พ.ค.')
+    .replace(/ม[ิี]\.?\s*ย\.?/g, 'มิ.ย.')
+    .replace(/ก\.?\s*ค\.?/g, 'ก.ค.')
+    .replace(/ส\.?\s*ค\.?/g, 'ส.ค.')
+    .replace(/ก\.?\s*ย\.?/g, 'ก.ย.')
+    .replace(/ต\.?\s*ค\.?/g, 'ต.ค.')
+    .replace(/พ\.?\s*ย\.?/g, 'พ.ย.')
+    .replace(/(\d{2}:\d{2})\s*น\.?$/g, '$1 น.')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**

@@ -2,7 +2,12 @@
  * Importer Module — Drag & Drop PDF / Word (.docx) / Images -> Google Drive OCR -> Review & Edit -> Save Batch
  */
 import { extractImagesFromFile } from './fileExtractor.js';
-import { parseRegistrantsFromOcrText, parseLocationParts, parseKwNumber } from './parser.js';
+import {
+  parseRegistrantsFromOcrText,
+  parseLocationParts,
+  parseKwNumber,
+  cleanAndNormalizeRecord
+} from './parser.js';
 import { isConnectedMode, runGoogleDriveOcr, saveRecordsBatch } from './api.js';
 import { escapeHtml } from './dashboard.js';
 
@@ -54,6 +59,8 @@ export function initImporterModule({ getExistingIds, onSaved, showToast }) {
       fileInput.value = '';
     }
   });
+
+  document.getElementById('fixReviewTyposBtn')?.addEventListener('click', handleFixReviewTypos);
 
   document.getElementById('clearReviewBtn')?.addEventListener('click', () => {
     if (reviewItems.length && confirm('ล้างรายการที่รอตรวจสอบทั้งหมด?')) {
@@ -349,6 +356,60 @@ export function renderReviewTable() {
       renderReviewTable();
     });
   });
+}
+
+function handleFixReviewTypos() {
+  if (!reviewItems.length) return;
+
+  const CHECK_FIELDS = [
+    'requestId',
+    'status',
+    'phone',
+    'location',
+    'district',
+    'province',
+    'installType',
+    'systemSize',
+    'excessPower',
+    'bankLoan',
+    'callbackTime',
+    'confirmDeadline',
+    'viewableUntil',
+    'interestConfirmedDate',
+    'provider'
+  ];
+
+  let fixedFieldsCount = 0;
+  let removedEmptyCount = 0;
+  const cleanedList = [];
+
+  for (const item of reviewItems) {
+    const cleaned = cleanAndNormalizeRecord(item);
+    // Remove completely empty rows
+    if (!cleaned.requestId && !cleaned.fullName && !cleaned.phone && !cleaned.location) {
+      removedEmptyCount++;
+      continue;
+    }
+
+    for (const f of CHECK_FIELDS) {
+      if (String(item[f] || '') !== String(cleaned[f] || '')) {
+        fixedFieldsCount++;
+      }
+    }
+    cleanedList.push(cleaned);
+  }
+
+  reviewItems = cleanedList;
+  renderReviewTable();
+
+  if (fixedFieldsCount === 0 && removedEmptyCount === 0) {
+    showToastFn('ตรวจสอบแล้ว ข้อมูลทุกช่องถูกต้องตามรูปแบบมาตรฐานเรียบร้อยครับ', 'success');
+  } else {
+    showToastFn(
+      `ซ่อมคำผิดเรียบร้อย! แก้ไข ${fixedFieldsCount} ช่อง${removedEmptyCount ? ` และลบแถวว่าง ${removedEmptyCount} แถว` : ''}`,
+      'success'
+    );
+  }
 }
 
 async function handleSaveBatch() {
