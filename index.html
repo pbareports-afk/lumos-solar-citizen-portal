@@ -85,6 +85,9 @@
           <button class="icon-btn mobile-only" id="openSidebarBtn" aria-label="เปิดเมนู">
             <i data-lucide="menu"></i>
           </button>
+          <button class="icon-btn desktop-only" id="toggleSidebarDesktopBtn" title="ซ่อน/แสดงแถบเมนูด้านข้าง" aria-label="ซ่อน/แสดงแถบเมนูด้านข้าง">
+            <i data-lucide="panel-left-close" id="desktopSidebarIcon"></i>
+          </button>
           <div>
             <h1 class="page-title" id="pageTitle">แดชบอร์ดภาพรวม</h1>
             <p class="page-subtitle" id="pageSubtitle">สรุปข้อมูลผู้ลงทะเบียนโครงการโซลาร์ภาคประชาชน</p>
@@ -404,6 +407,10 @@
             <div class="table-meta-bar">
               <span id="tableCountText">แสดง 0 จาก 0 รายการ</span>
               <div class="table-meta-actions">
+                <button class="btn btn-sm btn-outline" id="cleanupDataBtn" title="แก้ชื่อจังหวัดที่ OCR อ่านเพี้ยนและลบแถวว่าง (MANUAL-...) ออกจาก Google Sheet">
+                  <i data-lucide="wand-2"></i>
+                  <span>ซ่อมชื่อจังหวัด & ลบแถวว่าง</span>
+                </button>
                 <button class="btn btn-sm btn-outline" id="exportFilteredExcelBtn">
                   <i data-lucide="download"></i>
                   <span>ส่งออก Excel (ตามตัวกรอง)</span>

@@ -11,12 +11,14 @@ import {
   isConnectedMode,
   pingBackend,
   fetchAllRecords,
+  saveRecordsBatch,
   updateSingleRecord,
   deleteSingleRecord
 } from './api.js';
 import { renderDashboard } from './dashboard.js';
 import { initTableModule, setTableRecords, exportToExcel } from './table.js';
 import { initImporterModule, renderReviewTable } from './importer.js';
+import { normalizeThaiProvince, parseLocationParts } from './parser.js';
 
 const VIEW_META = {
   dashboard: {
@@ -84,14 +86,37 @@ async function bootstrap() {
   document.getElementById('gotoRegistrantsBtn')?.addEventListener('click', () => {
     switchView('registrants');
   });
+  document.getElementById('cleanupDataBtn')?.addEventListener('click', handleCleanupData);
 
   updateConnectionBadge();
   await reloadRecords();
 }
 
 function initNavigation() {
+  const appShell = document.querySelector('.app-shell');
   const sidebar = document.getElementById('sidebar');
   const backdrop = document.getElementById('sidebarBackdrop');
+  const desktopToggleBtn = document.getElementById('toggleSidebarDesktopBtn');
+
+  // Restore saved desktop sidebar collapsed state
+  if (localStorage.getItem('lumos_sidebar_collapsed') === '1') {
+    appShell?.classList.add('sidebar-collapsed');
+  }
+  updateDesktopSidebarIcon();
+
+  desktopToggleBtn?.addEventListener('click', () => {
+    const collapsed = appShell.classList.toggle('sidebar-collapsed');
+    localStorage.setItem('lumos_sidebar_collapsed', collapsed ? '1' : '0');
+    updateDesktopSidebarIcon();
+  });
+
+  function updateDesktopSidebarIcon() {
+    const icon = document.getElementById('desktopSidebarIcon');
+    if (!icon || !appShell) return;
+    const isCollapsed = appShell.classList.contains('sidebar-collapsed');
+    icon.setAttribute('data-lucide', isCollapsed ? 'panel-left-open' : 'panel-left-close');
+    if (window.lucide) window.lucide.createIcons({ nodes: [desktopToggleBtn] });
+  }
 
   const closeSidebar = () => {
     sidebar.classList.remove('open');
@@ -211,16 +236,92 @@ function updateConnectionBadge(verified = null) {
 
 async function reloadRecords(notify = false) {
   try {
-    allRecords = await fetchAllRecords();
-    document.getElementById('navTotalCount').textContent = allRecords.length;
+    const rawRecords = await fetchAllRecords();
+    // Auto-normalize province names on load so Dashboard & Filters never show OCR typos (e.g. ก่าแพงเพชร -> กำแพงเพชร)
+    allRecords = rawRecords.map((r) => {
+      const fixedProv = normalizeThaiProvince(r.province || parseLocationParts(r.location).province);
+      let fixedLoc = r.location || '';
+      if (fixedProv && r.province && r.province !== fixedProv && fixedLoc.includes(r.province)) {
+        fixedLoc = fixedLoc.replace(r.province, fixedProv);
+      }
+      return {
+        ...r,
+        province: fixedProv || r.province || '',
+        location: fixedLoc
+      };
+    });
+
+    const validCount = allRecords.filter(
+      (r) => String(r.fullName || '').trim() || String(r.phone || '').trim() || /^CB-/i.test(String(r.requestId || '').trim())
+    ).length;
+
+    document.getElementById('navTotalCount').textContent = validCount;
     renderDashboard(allRecords);
     setTableRecords(allRecords);
     renderReviewTable();
     if (notify) {
-      showToast(`ซิงค์ข้อมูลล่าสุดแล้ว (${allRecords.length} รายการ)`, 'success');
+      showToast(`ซิงค์ข้อมูลล่าสุดแล้ว (${validCount} รายการ)`, 'success');
     }
   } catch (err) {
     showToast(`โหลดข้อมูลไม่สำเร็จ: ${err.message}`, 'error');
+  }
+}
+
+async function handleCleanupData() {
+  const rawRecords = await fetchAllRecords();
+  const emptyManualRows = rawRecords.filter(
+    (r) => !String(r.fullName || '').trim() && !String(r.phone || '').trim() && !/^CB-/i.test(String(r.requestId || '').trim())
+  );
+
+  const recordsToFix = [];
+  for (const r of rawRecords) {
+    if (emptyManualRows.includes(r)) continue;
+    const fixedProv = normalizeThaiProvince(r.province || parseLocationParts(r.location).province);
+    if (fixedProv && fixedProv !== r.province) {
+      let fixedLoc = r.location || '';
+      if (r.province && fixedLoc.includes(r.province)) {
+        fixedLoc = fixedLoc.replace(r.province, fixedProv);
+      }
+      recordsToFix.push({ ...r, province: fixedProv, location: fixedLoc });
+    }
+  }
+
+  if (emptyManualRows.length === 0 && recordsToFix.length === 0) {
+    showToast('ข้อมูลใน Google Sheet สะอาดเรียบร้อยแล้ว ไม่มีแถวว่างหรือชื่อจังหวัดเพี้ยน', 'success');
+    return;
+  }
+
+  const msg = `พบข้อมูลที่ต้องทำความสะอาดใน Google Sheet:\n- แถวว่าง (MANUAL-...): ${emptyManualRows.length} แถว\n- ชื่อจังหวัดที่ OCR อ่านเพี้ยน: ${recordsToFix.length} รายการ\n\nยืนยันให้ระบบซ่อมแซมและลบแถวว่างอัตโนมัติ?`;
+  if (!confirm(msg)) return;
+
+  const btn = document.getElementById('cleanupDataBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'กำลังทำความสะอาด...';
+  }
+
+  try {
+    if (recordsToFix.length > 0) {
+      await saveRecordsBatch(recordsToFix, 'overwrite');
+    }
+    for (const emptyRow of emptyManualRows) {
+      if (emptyRow.requestId) {
+        await deleteSingleRecord(emptyRow.requestId);
+      }
+    }
+    showToast(
+      `ทำความสะอาดสำเร็จ! แก้ชื่อจังหวัด ${recordsToFix.length} รายการ และลบแถวว่าง ${emptyManualRows.length} แถว`,
+      'success'
+    );
+    await reloadRecords();
+  } catch (err) {
+    showToast(`ทำความสะอาดไม่สำเร็จ: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i data-lucide="wand-2"></i><span>ซ่อมชื่อจังหวัด & ลบแถวว่าง</span>';
+      if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+    }
   }
 }
 

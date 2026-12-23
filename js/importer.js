@@ -167,15 +167,27 @@ async function handleFiles(files) {
 
       let rawText = page.directText || '';
       if (!rawText && connected) {
-        try {
-          rawText = await runGoogleDriveOcr(page.dataUrl, page.mimeType);
-        } catch (ocrErr) {
-          showToastFn(`OCR ล้มเหลว (${page.sourceLabel}): ${ocrErr.message}`, 'error');
+        // Retry once with 1.5s backoff if Google Drive OCR temporarily rate-limits
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            rawText = await runGoogleDriveOcr(page.dataUrl, page.mimeType);
+            break;
+          } catch (ocrErr) {
+            if (attempt === 2) {
+              showToastFn(`OCR ล้มเหลว (${page.sourceLabel}): ${ocrErr.message}`, 'error');
+            } else {
+              await new Promise((r) => setTimeout(r, 1500));
+            }
+          }
         }
       }
 
       const parsedList = parseRegistrantsFromOcrText(rawText, page.sourceLabel);
       parsedList.forEach((rec) => {
+        // Skip completely blank cards (e.g. empty white grid slot or failed OCR with no data)
+        if (!rec.requestId && !rec.fullName && !rec.phone && !rec.location) {
+          return;
+        }
         reviewItems.push({
           ...rec,
           _previewUrl: page.dataUrl
@@ -345,13 +357,20 @@ async function handleSaveBatch() {
   const saveBtn = document.getElementById('saveBatchBtn');
   const duplicateMode = document.getElementById('duplicateModeSelect')?.value || 'overwrite';
 
-  // Strip internal preview blobs before sending to Google Sheet
-  const payloadRecords = reviewItems.map((item) => {
-    const clean = { ...item };
-    delete clean._previewUrl;
-    delete clean._rawText;
-    return clean;
-  });
+  // Strip internal preview blobs and skip any completely empty rows so MANUAL-... placeholders are never saved
+  const payloadRecords = reviewItems
+    .filter((item) => String(item.requestId || '').trim() || String(item.fullName || '').trim() || String(item.phone || '').trim())
+    .map((item) => {
+      const clean = { ...item };
+      delete clean._previewUrl;
+      delete clean._rawText;
+      return clean;
+    });
+
+  if (payloadRecords.length === 0) {
+    showToastFn('ไม่มีรายการที่มีข้อมูลสำหรับบันทึก', 'warning');
+    return;
+  }
 
   saveBtn.disabled = true;
   saveBtn.innerHTML = '<span>กำลังบันทึก...</span>';

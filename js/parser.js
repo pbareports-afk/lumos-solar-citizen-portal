@@ -375,8 +375,89 @@ function extractFullName(lines, requestId, status, phone) {
   return '';
 }
 
+const THAI_PROVINCES_77 = [
+  'กรุงเทพมหานคร', 'กระบี่', 'กาญจนบุรี', 'กาฬสินธุ์', 'กำแพงเพชร',
+  'ขอนแก่น', 'จันทบุรี', 'ฉะเชิงเทรา', 'ชลบุรี', 'ชัยนาท',
+  'ชัยภูมิ', 'ชุมพร', 'เชียงราย', 'เชียงใหม่', 'ตรัง',
+  'ตราด', 'ตาก', 'นครนายก', 'นครปฐม', 'นครพนม',
+  'นครราชสีมา', 'นครศรีธรรมราช', 'นครสวรรค์', 'นนทบุรี', 'นราธิวาส',
+  'น่าน', 'บึงกาฬ', 'บุรีรัมย์', 'ปทุมธานี', 'ประจวบคีรีขันธ์',
+  'ปราจีนบุรี', 'ปัตตานี', 'พระนครศรีอยุธยา', 'พะเยา', 'พังงา',
+  'พัทลุง', 'พิจิตร', 'พิษณุโลก', 'เพชรบุรี', 'เพชรบูรณ์',
+  'แพร่', 'ภูเก็ต', 'มหาสารคาม', 'มุกดาหาร', 'แม่ฮ่องสอน',
+  'ยโสธร', 'ยะลา', 'ร้อยเอ็ด', 'ระนอง', 'ระยอง',
+  'ราชบุรี', 'ลพบุรี', 'ลำปาง', 'ลำพูน', 'เลย',
+  'ศรีสะเกษ', 'สกลนคร', 'สงขลา', 'สตูล', 'สมุทรปราการ',
+  'สมุทรสงคราม', 'สมุทรสาคร', 'สระแก้ว', 'สระบุรี', 'สิงห์บุรี',
+  'สุโขทัย', 'สุพรรณบุรี', 'สุราษฎร์ธานี', 'สุรินทร์', 'หนองคาย',
+  'หนองบัวลำภู', 'อ่างทอง', 'อำนาจเจริญ', 'อุดรธานี', 'อุตรดิตถ์',
+  'อุทัยธานี', 'อุบลราชธานี'
+];
+
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+}
+
+/**
+ * Auto-corrects OCR-misread province names against the official 77 Thai provinces
+ * e.g. "ก่าแพงเพชร", "กําแพงเพชร", "ก๋าแพงเพชร" -> "กำแพงเพชร"
+ */
+export function normalizeThaiProvince(rawProvince) {
+  let clean = String(rawProvince || '')
+    .replace(/\u200B|\uFEFF/g, '')
+    .replace(/\u0E4D\u0E32/g, 'ำ')
+    .replace(/^จ\.?\s*/, '')
+    .replace(/^จังหวัด\s*/, '')
+    .replace(/[^\u0E00-\u0E7F]/g, '')
+    .trim();
+
+  if (!clean) return '';
+  if (clean.includes('กรุงเทพ') || clean === 'กทม') return 'กรุงเทพมหานคร';
+  if (clean === 'อยุธยา') return 'พระนครศรีอยุธยา';
+  if (THAI_PROVINCES_77.includes(clean)) return clean;
+
+  // Normalize common OCR vowel/tone confusions (่า/๋า/้า -> ำ) before fuzzy scoring
+  const foldOcr = (s) =>
+    s
+      .replace(/\u0E4D\u0E32/g, 'ำ')
+      .replace(/[่้๊๋]า/g, 'ำ')
+      .replace(/[\u0E48-\u0E4C]/g, '');
+
+  const foldedClean = foldOcr(clean);
+
+  // Exact match after folding
+  for (const prov of THAI_PROVINCES_77) {
+    if (foldOcr(prov) === foldedClean) return prov;
+  }
+
+  // Fuzzy Levenshtein match (allow up to 2 edits for names >= 5 chars, 1 edit for shorter names)
+  let bestProv = '';
+  let bestDist = Infinity;
+  for (const prov of THAI_PROVINCES_77) {
+    const d = levenshtein(foldedClean, foldOcr(prov));
+    if (d < bestDist) {
+      bestDist = d;
+      bestProv = prov;
+    }
+  }
+
+  const maxAllowed = foldedClean.length >= 6 ? 2 : foldedClean.length >= 4 ? 1 : 0;
+  return bestDist <= maxAllowed ? bestProv : clean;
+}
+
 export function parseLocationParts(location) {
-  const loc = String(location || '').trim();
+  const loc = String(location || '').replace(/\u0E4D\u0E32/g, 'ำ').trim();
   if (!loc) return { district: '', province: '' };
 
   let district = '';
@@ -389,7 +470,7 @@ export function parseLocationParts(location) {
 
   const provMatch = loc.match(/(?:จ\.|จังหวัด)\s*([^\s,]+)/);
   if (provMatch) {
-    province = provMatch[1].trim();
+    province = normalizeThaiProvince(provMatch[1].trim());
   } else if (loc.includes('กรุงเทพ')) {
     province = 'กรุงเทพมหานคร';
   }

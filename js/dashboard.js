@@ -18,9 +18,13 @@ const PALETTE = [
 ];
 
 export function renderDashboard(records = []) {
-  updateKpis(records);
-  renderCharts(records);
-  renderRecentTable(records);
+  // Exclude blank placeholder rows (e.g. MANUAL-... with no name and no phone) from Dashboard analytics & recent list
+  const validRecords = records.filter(
+    (r) => String(r.fullName || '').trim() || String(r.phone || '').trim() || /^CB-/i.test(String(r.requestId || '').trim())
+  );
+  updateKpis(validRecords);
+  renderCharts(validRecords);
+  renderRecentTable(validRecords);
 }
 
 function updateKpis(records) {
@@ -185,7 +189,14 @@ function renderRecentTable(records) {
     return;
   }
 
-  const recent = [...records].reverse().slice(0, 8);
+  // Sort strictly by latest importedAt / updatedAt descending so newest records always appear on top
+  const recent = [...records]
+    .sort((a, b) => {
+      const ta = String(a.updatedAt || a.importedAt || '');
+      const tb = String(b.updatedAt || b.importedAt || '');
+      return tb.localeCompare(ta);
+    })
+    .slice(0, 8);
   tbody.innerHTML = recent
     .map(
       (r) => `

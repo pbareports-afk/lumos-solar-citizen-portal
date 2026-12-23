@@ -209,6 +209,20 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  transition: margin-left 0.25s ease;
+}
+
+/* Desktop Collapsible Sidebar */
+.app-shell.sidebar-collapsed .sidebar {
+  transform: translateX(-100%);
+}
+
+.app-shell.sidebar-collapsed .main-wrapper {
+  margin-left: 0;
+}
+
+.desktop-only {
+  display: inline-flex;
 }
 
 .topbar {
@@ -1064,6 +1078,7 @@ body {
 
 @media (max-width: 820px) {
   .mobile-only { display: inline-flex; }
+  .desktop-only { display: none; }
   .sidebar {
     transform: translateX(-100%);
   }
