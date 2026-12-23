@@ -211,7 +211,7 @@ function renderTableRows(rows) {
         <td>
           <div class="cell-stack">
             <span class="cell-primary">${escapeHtml(r.province || '-')}</span>
-            <span class="cell-sub">${escapeHtml(r.location || '-')}</span>
+            <span class="cell-sub">${escapeHtml(formatDistrictOnly(r))}</span>
           </div>
         </td>
         <td>
@@ -347,6 +347,18 @@ function renderTableRows(rows) {
   });
 
   renderPagination(totalFiltered, totalPages);
+}
+
+function formatDistrictOnly(r) {
+  if (r.district) {
+    const isBkk = String(r.province || '').includes('กรุงเทพ') || String(r.location || '').includes('เขต');
+    return `${isBkk ? 'เขต' : 'อ.'}${r.district}`;
+  }
+  const loc = String(r.location || '').trim();
+  if (!loc) return '-';
+  // Strip trailing "จ.xxx" / "จังหวัดxxx" so province is not repeated
+  const cleaned = loc.replace(/\s*(?:จ[.,\s]|จังหวัด)\s*[^\s,]+.*$/, '').trim();
+  return cleaned || loc;
 }
 
 function renderPagination(totalFiltered, totalPages) {
