@@ -179,7 +179,7 @@ function renderTableRows(rows) {
   }
 
   if (!pageRows.length) {
-    tbody.innerHTML = '<tr><td colspan="15" class="empty-cell">ไม่พบข้อมูลที่ตรงกับเงื่อนไข</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">ไม่พบข้อมูลที่ตรงกับเงื่อนไข</td></tr>';
     if (paginationBar) paginationBar.hidden = true;
     return;
   }
@@ -188,20 +188,55 @@ function renderTableRows(rows) {
     .map(
       (r) => `
       <tr>
-        <td><span class="ref-code">${escapeHtml(r.requestId)}</span></td>
-        <td>${renderStatusBadge(r.status)}</td>
-        <td><strong>${escapeHtml(r.fullName)}</strong></td>
-        <td><a class="phone-link" href="tel:${escapeHtml(r.phone)}">${escapeHtml(r.phone)}</a></td>
-        <td>${escapeHtml(r.location)}</td>
-        <td>${escapeHtml(r.installType)}</td>
-        <td><strong>${escapeHtml(r.systemSize)}</strong></td>
-        <td>${escapeHtml(r.excessPower)}</td>
-        <td>${escapeHtml(r.bankLoan)}</td>
-        <td>${escapeHtml(r.callbackTime)}</td>
-        <td>${escapeHtml(r.confirmDeadline)}</td>
-        <td>${escapeHtml(r.viewableUntil)}</td>
-        <td>${escapeHtml(r.interestConfirmedDate)}</td>
-        <td>${escapeHtml(r.provider)}</td>
+        <td>
+          <div class="cell-stack">
+            <span class="ref-code">${escapeHtml(r.requestId)}</span>
+            <div>${renderStatusBadge(r.status)}</div>
+          </div>
+        </td>
+        <td>
+          <div class="cell-stack">
+            <span class="cell-primary">${escapeHtml(r.fullName || '-')}</span>
+            ${
+              r.phone
+                ? r.phone.includes('@')
+                  ? `<a class="phone-link" href="mailto:${escapeHtml(r.phone)}">${escapeHtml(r.phone)}</a>`
+                  : `<a class="phone-link" href="tel:${escapeHtml(r.phone)}">${escapeHtml(r.phone)}</a>`
+                : '<span class="cell-sub">-</span>'
+            }
+          </div>
+        </td>
+        <td>
+          <div class="cell-stack">
+            <span class="cell-primary">${escapeHtml(r.province || '-')}</span>
+            <span class="cell-sub">${escapeHtml(r.location || '-')}</span>
+          </div>
+        </td>
+        <td>
+          <div class="cell-stack">
+            <span class="cell-primary">${escapeHtml(r.systemSize || '-')}</span>
+            <span class="cell-sub">${escapeHtml(r.installType || '-')}</span>
+          </div>
+        </td>
+        <td>
+          <div class="cell-stack">
+            <span class="cell-kv"><span class="cell-kv-label">ขายไฟ:</span> ${escapeHtml(r.excessPower || '-')}</span>
+            <span class="cell-kv"><span class="cell-kv-label">สินเชื่อ:</span> ${escapeHtml(r.bankLoan || '-')}</span>
+          </div>
+        </td>
+        <td>${escapeHtml(r.callbackTime || '-')}</td>
+        <td>
+          <div class="cell-stack">
+            <span class="cell-kv"><span class="cell-kv-label">ติดต่อ:</span> ${escapeHtml(r.confirmDeadline || '-')}</span>
+            <span class="cell-kv"><span class="cell-kv-label">ดูได้ถึง:</span> ${escapeHtml(r.viewableUntil || '-')}</span>
+          </div>
+        </td>
+        <td>
+          <div class="cell-stack">
+            <span class="cell-kv"><span class="cell-kv-label">รับงาน:</span> ${escapeHtml(r.interestConfirmedDate || '-')}</span>
+            <span class="cell-sub">${escapeHtml(r.provider || '-')}</span>
+          </div>
+        </td>
         <td>
           <div class="action-cell">
             <button class="icon-btn" data-action="edit" data-id="${escapeHtml(r.requestId)}" title="แก้ไข">
