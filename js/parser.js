@@ -20,12 +20,12 @@ const KNOWN_STATUSES = [
   'หมดอายุ'
 ];
 
-// Each table field with fuzzy matcher (matches even if Drive OCR drops Thai tone marks)
+// Each table field with fuzzy matcher (matches even if Drive OCR drops Thai tone marks or misreads ส->ล)
 const TABLE_FIELD_SPECS = [
-  { key: 'location', matchers: ['พื้นที่ติดตั้ง', 'พื้นทีติดตั้ง'] },
+  { key: 'location', matchers: ['พื้นที่ติดตั้ง', 'พื้นทีติดตั้ง', 'พืนทีติดตัง', 'พีนทีติดตัง'] },
   { key: 'installType', matchers: ['รูปแบบการติดตั้ง', 'รูปแบบการติดตัง'] },
   { key: 'systemSize', matchers: ['ขนาดระบบที่วางแผน', 'ขนาดระบบทีวางแผน'] },
-  { key: 'excessPower', matchers: ['ขายไฟส่วนเกิน', 'ขายไฟสวนเกิน'] },
+  { key: 'excessPower', matchers: ['ขายไฟส่วนเกิน', 'ขายไฟสวนเกิน', 'ขายไฟล่วนเกิน', 'ขายไฟลวนเกิน'] },
   { key: 'bankLoan', matchers: ['สินเชื่อธนาคาร', 'สินเชือธนาคาร'] },
   { key: 'callbackTime', matchers: ['ช่วงเวลาสะดวกให้ติดต่อกลับ', 'ช่วงเวลาสะดวกใหติดต่อกลับ', 'ช่วงเวลาสะดวก'] },
   { key: 'confirmDeadline', matchers: ['ยืนยันการติดต่อภายใน'] },
@@ -151,10 +151,23 @@ function parseSingleBlock(block, sourceFile) {
   // 5-12. Extract all 8 key-value table fields (supports same-line, next-line, AND grouped multi-label blocks!)
   const fields = extractTableFields(lines);
 
-  // Pattern-based fallbacks in case any field was still missed
+  // Reject misaligned values in location (e.g. if OCR shifted "3 kW" or "ขายไฟล่วนเกิน" into location slot)
+  if (fields.location && !looksLikeLocation(fields.location)) {
+    fields.location = '';
+  }
+
+  // Pattern-based fallbacks in case any field was still missed or shifted by OCR
   if (!fields.location) {
-    const locLine = lines.find((l) => /(?:อ\.|อำเภอ|เขต).+(?:จ\.|จังหวัด|กรุงเทพ)/.test(l));
-    if (locLine) fields.location = locLine.replace(/^.*?(?=(?:อ\.|อำเภอ|เขต))/, '').trim();
+    const locLine = lines.find((l) => !matchTableLabel(l) && looksLikeLocation(l));
+    if (locLine) {
+      fields.location = locLine.replace(/^.*?(?=(?:อ\.|อำเภอ|เขต))/, '').trim();
+    }
+  }
+  if (!fields.installType) {
+    const roofLine = lines.find(
+      (l) => !matchTableLabel(l) && /(?:บนหลังคา|บนหลงคา|พื้นดิน|เมทัล|สังกะสี|กระเบื้อง|กระเบือง)/.test(l)
+    );
+    if (roofLine) fields.installType = roofLine.trim();
   }
   if (!fields.systemSize) {
     const kwMatch = block.match(/\b(\d+(?:\.\d+)?\s*kW)\b/i);
@@ -165,7 +178,7 @@ function parseSingleBlock(block, sourceFile) {
     if (exLine) fields.excessPower = exLine;
   }
   if (!fields.bankLoan) {
-    const loanLine = lines.find((l) => l === 'ขอสินเชื่อ' || l === 'ไม่ขอสินเชื่อ');
+    const loanLine = lines.find((l) => l === 'ขอสินเชื่อ' || l === 'ไม่ขอสินเชื่อ' || l.includes('ขอสินเชื่อ'));
     if (loanLine) fields.bankLoan = loanLine;
   }
 
@@ -539,6 +552,7 @@ function extractFullName(lines, requestId, status, phone) {
     if (!line) continue;
     const s = stripToneMarks(line);
     if (s.includes('คาขอติดต่อกลับ') || s.includes('คำขอติดต่อกลับ')) continue;
+    if (s.includes('ผูใหบริการ') || s.includes('โครงการโซลาร')) continue;
     if (requestId && line.toUpperCase().includes(requestId)) continue;
     if (status && line === status) continue;
     if (/^[\d\-\s+()📞☎]+$/.test(line)) continue;
@@ -639,6 +653,24 @@ export function normalizeThaiProvince(rawProvince) {
   return bestDist <= maxAllowed ? bestProv : clean;
 }
 
+function looksLikeLocation(text) {
+  const t = String(text || '').trim();
+  if (!t) return false;
+  if (/^\d+(?:\.\d+)?\s*kW$/i.test(t)) return false;
+  if (/^(?:ขายไฟ|ไม่ขายไฟ|ขอสินเชื่อ|ไม่ขอสินเชื่อ|ยังไม่ระบุ|บนหลังคา|พื้นดิน)/.test(t)) return false;
+  if (/(?:อ\.|อำเภอ|เขต)\s*[^\s]+/.test(t)) return true;
+  if (/(?:จ\.|จังหวัด)\s*[^\s]+/.test(t)) return true;
+  if (t.includes('กรุงเทพ')) return true;
+  // Also check if the last token matches one of the 77 official Thai provinces
+  const tokens = t.split(/\s+/).filter(Boolean);
+  const lastToken = tokens[tokens.length - 1] || '';
+  if (lastToken.length >= 3) {
+    const prov = normalizeThaiProvince(lastToken);
+    if (THAI_PROVINCES_77.includes(prov)) return true;
+  }
+  return false;
+}
+
 export function parseLocationParts(location) {
   const loc = String(location || '').replace(/\u0E4D\u0E32/g, 'ำ').trim();
   if (!loc) return { district: '', province: '' };
@@ -646,16 +678,27 @@ export function parseLocationParts(location) {
   let district = '';
   let province = '';
 
-  const distMatch = loc.match(/(?:อ\.|อำเภอ|เขต)\s*(.+?)(?=\s*(?:จ\.|จังหวัด|กรุงเทพ)|$)/);
+  const distMatch = loc.match(/(?:อ\.|อำเภอ|เขต)\s*(.+?)(?=\s*(?:จ[.,\s]|จังหวัด|กรุงเทพ)|$)/);
   if (distMatch) {
     district = distMatch[1].replace(/,\s*$/, '').trim();
   }
 
-  const provMatch = loc.match(/(?:จ\.|จังหวัด)\s*([^\s,]+)/);
+  // Match จ. / จ, / จ (space) / จังหวัด
+  const provMatch = loc.match(/(?:จ\.|จ,|จ\s+|จังหวัด)\s*([^\s,]+)/);
   if (provMatch) {
     province = normalizeThaiProvince(provMatch[1].trim());
   } else if (loc.includes('กรุงเทพ')) {
     province = 'กรุงเทพมหานคร';
+  } else {
+    // Fallback: check last word of location against all 77 official Thai provinces
+    const tokens = loc.split(/\s+/).filter(Boolean);
+    const lastToken = tokens[tokens.length - 1] || '';
+    if (lastToken.length >= 3) {
+      const candidate = normalizeThaiProvince(lastToken);
+      if (THAI_PROVINCES_77.includes(candidate)) {
+        province = candidate;
+      }
+    }
   }
 
   return { district, province };

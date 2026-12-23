@@ -277,6 +277,7 @@ export function renderReviewTable() {
           <td><input class="cell-input" data-idx="${idx}" data-field="fullName" value="${escapeHtml(item.fullName)}" /></td>
           <td><input class="cell-input" data-idx="${idx}" data-field="phone" value="${escapeHtml(item.phone)}" /></td>
           <td><input class="cell-input" data-idx="${idx}" data-field="location" value="${escapeHtml(item.location)}" /></td>
+          <td><input class="cell-input narrow" data-idx="${idx}" data-field="province" value="${escapeHtml(item.province)}" placeholder="จังหวัด" /></td>
           <td><input class="cell-input" data-idx="${idx}" data-field="installType" value="${escapeHtml(item.installType)}" /></td>
           <td><input class="cell-input narrow" data-idx="${idx}" data-field="systemSize" value="${escapeHtml(item.systemSize)}" /></td>
           <td><input class="cell-input narrow" data-idx="${idx}" data-field="excessPower" value="${escapeHtml(item.excessPower)}" /></td>
@@ -319,7 +320,11 @@ export function renderReviewTable() {
       if (field === 'location') {
         const { district, province } = parseLocationParts(val);
         reviewItems[idx].district = district;
-        reviewItems[idx].province = province;
+        if (province) {
+          reviewItems[idx].province = province;
+          const provInput = tbody.querySelector(`.cell-input[data-idx="${idx}"][data-field="province"]`);
+          if (provInput) provInput.value = province;
+        }
       }
       if (field === 'systemSize') {
         reviewItems[idx].systemSizeKw = parseKwNumber(val);
