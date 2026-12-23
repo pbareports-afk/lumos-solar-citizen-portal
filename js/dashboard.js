@@ -182,10 +182,14 @@ function renderCharts(records) {
 
 function renderRecentTable(records) {
   const tbody = document.getElementById('dashboardRecentBody');
+  const cardsEl = document.getElementById('dashboardRecentCards');
   if (!tbody) return;
 
   if (!records.length) {
     tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">ยังไม่มีข้อมูลผู้ลงทะเบียน — ไปที่เมนู "นำเข้าไฟล์ PDF / Word" เพื่อเริ่มต้น</td></tr>';
+    if (cardsEl) {
+      cardsEl.innerHTML = '<div class="empty-cell">ยังไม่มีข้อมูลผู้ลงทะเบียน</div>';
+    }
     return;
   }
 
@@ -197,13 +201,14 @@ function renderRecentTable(records) {
       return tb.localeCompare(ta);
     })
     .slice(0, 8);
+
   tbody.innerHTML = recent
     .map(
       (r) => `
       <tr>
         <td><span class="ref-code">${escapeHtml(r.requestId)}</span></td>
         <td><strong>${escapeHtml(r.fullName)}</strong></td>
-        <td><a class="phone-link" href="tel:${escapeHtml(r.phone)}">${escapeHtml(r.phone)}</a></td>
+        <td><a class="phone-link" href="${r.phone && r.phone.includes('@') ? 'mailto:' : 'tel:'}${escapeHtml(r.phone)}">${escapeHtml(r.phone)}</a></td>
         <td>${escapeHtml(r.location)}</td>
         <td><strong>${escapeHtml(r.systemSize)}</strong></td>
         <td>${renderStatusBadge(r.status)}</td>
@@ -212,6 +217,44 @@ function renderRecentTable(records) {
     `
     )
     .join('');
+
+  if (cardsEl) {
+    cardsEl.innerHTML = recent
+      .map(
+        (r) => `
+        <div class="reg-card">
+          <div class="reg-card-top">
+            <div>
+              <div class="ref-code">${escapeHtml(r.requestId)}</div>
+              <div class="reg-card-name">${escapeHtml(r.fullName || '-')}</div>
+            </div>
+            ${renderStatusBadge(r.status)}
+          </div>
+          ${
+            r.phone
+              ? `<a class="reg-card-contact" href="${r.phone.includes('@') ? 'mailto:' : 'tel:'}${escapeHtml(r.phone)}"><i data-lucide="${r.phone.includes('@') ? 'mail' : 'phone'}"></i><span>${escapeHtml(r.phone)}</span></a>`
+              : ''
+          }
+          <div class="reg-card-grid">
+            <div class="reg-card-field">
+              <span class="reg-card-label">พื้นที่ติดตั้ง</span>
+              <span class="reg-card-val">${escapeHtml(r.location || '-')}</span>
+            </div>
+            <div class="reg-card-field">
+              <span class="reg-card-label">ขนาดระบบ</span>
+              <span class="reg-card-val"><strong>${escapeHtml(r.systemSize || '-')}</strong></span>
+            </div>
+            <div class="reg-card-field full">
+              <span class="reg-card-label">ยืนยันการติดต่อภายใน</span>
+              <span class="reg-card-val">${escapeHtml(r.confirmDeadline || '-')}</span>
+            </div>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+    if (window.lucide) window.lucide.createIcons({ nodes: [cardsEl] });
+  }
 }
 
 function upsertChart(canvasId, config) {

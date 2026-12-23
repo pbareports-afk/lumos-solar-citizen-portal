@@ -157,6 +157,7 @@ function applyFiltersAndRender(resetPage = true) {
 
 function renderTableRows(rows) {
   const tbody = document.getElementById('registrantsTableBody');
+  const cardsEl = document.getElementById('registrantsCardsContainer');
   const countEl = document.getElementById('tableCountText');
   const paginationBar = document.getElementById('paginationBar');
   if (!tbody) return;
@@ -180,6 +181,7 @@ function renderTableRows(rows) {
 
   if (!pageRows.length) {
     tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">ไม่พบข้อมูลที่ตรงกับเงื่อนไข</td></tr>';
+    if (cardsEl) cardsEl.innerHTML = '<div class="empty-cell">ไม่พบข้อมูลที่ตรงกับเงื่อนไข</div>';
     if (paginationBar) paginationBar.hidden = true;
     return;
   }
@@ -252,23 +254,95 @@ function renderTableRows(rows) {
     )
     .join('');
 
-  if (window.lucide) {
-    window.lucide.createIcons({ nodes: [tbody] });
+  if (cardsEl) {
+    cardsEl.innerHTML = pageRows
+      .map(
+        (r) => `
+        <div class="reg-card">
+          <div class="reg-card-top">
+            <div>
+              <div class="ref-code">${escapeHtml(r.requestId)}</div>
+              <div class="reg-card-name">${escapeHtml(r.fullName || '-')}</div>
+            </div>
+            ${renderStatusBadge(r.status)}
+          </div>
+          ${
+            r.phone
+              ? `<a class="reg-card-contact" href="${r.phone.includes('@') ? 'mailto:' : 'tel:'}${escapeHtml(r.phone)}"><i data-lucide="${r.phone.includes('@') ? 'mail' : 'phone'}"></i><span>${escapeHtml(r.phone)}</span></a>`
+              : ''
+          }
+          <div class="reg-card-grid">
+            <div class="reg-card-field">
+              <span class="reg-card-label">พื้นที่ติดตั้ง</span>
+              <span class="reg-card-val">${escapeHtml(r.location || r.province || '-')}</span>
+            </div>
+            <div class="reg-card-field">
+              <span class="reg-card-label">ขนาด / รูปแบบติดตั้ง</span>
+              <span class="reg-card-val"><strong>${escapeHtml(r.systemSize || '-')}</strong> · ${escapeHtml(r.installType || '-')}</span>
+            </div>
+            <div class="reg-card-field">
+              <span class="reg-card-label">ขายไฟส่วนเกิน</span>
+              <span class="reg-card-val">${escapeHtml(r.excessPower || '-')}</span>
+            </div>
+            <div class="reg-card-field">
+              <span class="reg-card-label">สินเชื่อธนาคาร</span>
+              <span class="reg-card-val">${escapeHtml(r.bankLoan || '-')}</span>
+            </div>
+            <div class="reg-card-field">
+              <span class="reg-card-label">ช่วงเวลาสะดวก</span>
+              <span class="reg-card-val">${escapeHtml(r.callbackTime || '-')}</span>
+            </div>
+            <div class="reg-card-field">
+              <span class="reg-card-label">ยืนยันรับงานเมื่อ</span>
+              <span class="reg-card-val">${escapeHtml(r.interestConfirmedDate || '-')}</span>
+            </div>
+            <div class="reg-card-field">
+              <span class="reg-card-label">ยืนยันติดต่อภายใน</span>
+              <span class="reg-card-val">${escapeHtml(r.confirmDeadline || '-')}</span>
+            </div>
+            <div class="reg-card-field">
+              <span class="reg-card-label">ดูข้อมูลได้ถึง</span>
+              <span class="reg-card-val">${escapeHtml(r.viewableUntil || '-')}</span>
+            </div>
+          </div>
+          <div class="reg-card-footer">
+            <span class="reg-card-provider">${escapeHtml(r.provider || '-')}</span>
+            <div class="reg-card-actions">
+              <button class="btn btn-sm btn-outline" data-action="edit" data-id="${escapeHtml(r.requestId)}">
+                <i data-lucide="pencil"></i>
+                <span>แก้ไข</span>
+              </button>
+              <button class="btn btn-sm btn-danger" data-action="delete" data-id="${escapeHtml(r.requestId)}" aria-label="ลบ">
+                <i data-lucide="trash-2"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      `
+      )
+      .join('');
   }
 
-  tbody.querySelectorAll('button[data-action="edit"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const rec = allRecordsRef.find((r) => r.requestId === btn.dataset.id);
-      if (rec) openEditModal(rec);
-    });
-  });
+  const actionRoots = [tbody, cardsEl].filter(Boolean);
+  if (window.lucide) {
+    window.lucide.createIcons({ nodes: actionRoots });
+  }
 
-  tbody.querySelectorAll('button[data-action="delete"]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.dataset.id;
-      if (confirm(`ยืนยันการลบข้อมูลรหัส ${id} ออกจากระบบ?`)) {
-        if (onDeleteCallback) await onDeleteCallback(id);
-      }
+  actionRoots.forEach((root) => {
+    root.querySelectorAll('button[data-action="edit"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rec = allRecordsRef.find((r) => r.requestId === btn.dataset.id);
+        if (rec) openEditModal(rec);
+      });
+    });
+
+    root.querySelectorAll('button[data-action="delete"]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.id;
+        if (confirm(`ยืนยันการลบข้อมูลรหัส ${id} ออกจากระบบ?`)) {
+          if (onDeleteCallback) await onDeleteCallback(id);
+        }
+      });
     });
   });
 

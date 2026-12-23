@@ -2,7 +2,10 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#001F3F" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Lumos Solar — ระบบบันทึกผู้ลงทะเบียนโครงการโซลาร์ภาคประชาชน</title>
 
   <!-- Official Lumos Font: IBM Plex Sans Thai -->
@@ -210,7 +213,7 @@
                 <i data-lucide="arrow-right"></i>
               </button>
             </div>
-            <div class="table-responsive">
+            <div class="table-responsive desktop-table-view">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -228,6 +231,7 @@
                 </tbody>
               </table>
             </div>
+            <div class="mobile-cards-grid" id="dashboardRecentCards"></div>
           </div>
         </section>
 
@@ -422,7 +426,7 @@
               </div>
             </div>
 
-            <div class="table-responsive">
+            <div class="table-responsive desktop-table-view">
               <table class="data-table compact-fit-table">
                 <thead>
                   <tr>
@@ -442,6 +446,9 @@
                 </tbody>
               </table>
             </div>
+
+            <!-- Touch-Friendly Card Grid for Mobile & iPad -->
+            <div class="mobile-cards-grid" id="registrantsCardsContainer"></div>
 
             <!-- Pagination Controls -->
             <div class="pagination-bar" id="paginationBar" hidden>
@@ -622,6 +629,26 @@
       </div>
     </div>
   </div>
+
+  <!-- Mobile Bottom Tab Bar (Native App Feel on Phone) -->
+  <nav class="mobile-bottom-nav" aria-label="เมนูหลักมือถือ">
+    <button class="bottom-nav-item active" data-view="dashboard">
+      <i data-lucide="layout-dashboard"></i>
+      <span>ภาพรวม</span>
+    </button>
+    <button class="bottom-nav-item" data-view="import">
+      <i data-lucide="file-up"></i>
+      <span>นำเข้า</span>
+    </button>
+    <button class="bottom-nav-item" data-view="registrants">
+      <i data-lucide="users"></i>
+      <span>รายชื่อ</span>
+    </button>
+    <button class="bottom-nav-item" data-view="settings">
+      <i data-lucide="settings"></i>
+      <span>ตั้งค่า</span>
+    </button>
+  </nav>
 
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer"></div>

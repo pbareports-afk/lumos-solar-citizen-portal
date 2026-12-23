@@ -130,16 +130,17 @@ function initNavigation() {
   document.getElementById('closeSidebarBtn')?.addEventListener('click', closeSidebar);
   backdrop?.addEventListener('click', closeSidebar);
 
-  document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
+  document.querySelectorAll('.nav-item[data-view], .bottom-nav-item[data-view]').forEach((btn) => {
     btn.addEventListener('click', () => {
       switchView(btn.dataset.view);
       closeSidebar();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   });
 }
 
 function switchView(viewName) {
-  document.querySelectorAll('.nav-item[data-view]').forEach((b) => {
+  document.querySelectorAll('.nav-item[data-view], .bottom-nav-item[data-view]').forEach((b) => {
     b.classList.toggle('active', b.dataset.view === viewName);
   });
   document.querySelectorAll('.view').forEach((v) => {
