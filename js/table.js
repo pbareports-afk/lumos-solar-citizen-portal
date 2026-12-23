@@ -1,0 +1,339 @@
+/**
+ * Registrants Table, Filters, Edit/Delete, and Excel (.xlsx) Export via SheetJS
+ */
+import { renderStatusBadge, escapeHtml } from './dashboard.js';
+import { parseLocationParts, parseKwNumber } from './parser.js';
+
+let allRecordsRef = [];
+let filteredRecordsRef = [];
+let onEditCallback = null;
+let onDeleteCallback = null;
+
+export function initTableModule({ onEdit, onDelete }) {
+  onEditCallback = onEdit;
+  onDeleteCallback = onDelete;
+
+  const filterIds = ['searchInput', 'filterStatus', 'filterProvince', 'filterExcessPower', 'filterBankLoan'];
+  filterIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener(id === 'searchInput' ? 'input' : 'change', () => applyFiltersAndRender());
+    }
+  });
+
+  document.getElementById('resetFiltersBtn')?.addEventListener('click', () => {
+    document.getElementById('searchInput').value = '';
+    document.getElementById('filterStatus').value = '';
+    document.getElementById('filterProvince').value = '';
+    document.getElementById('filterExcessPower').value = '';
+    document.getElementById('filterBankLoan').value = '';
+    applyFiltersAndRender();
+  });
+
+  document.getElementById('exportFilteredExcelBtn')?.addEventListener('click', () => {
+    exportToExcel(filteredRecordsRef, 'lumos_solar_filtered');
+  });
+
+  document.getElementById('exportAllExcelBtn')?.addEventListener('click', () => {
+    exportToExcel(allRecordsRef, 'lumos_solar_all');
+  });
+
+  // Edit Modal handlers
+  const editModal = document.getElementById('editModal');
+  const closeEdit = () => {
+    editModal.hidden = true;
+  };
+  document.getElementById('closeEditModal')?.addEventListener('click', closeEdit);
+  document.getElementById('cancelEditBtn')?.addEventListener('click', closeEdit);
+
+  document.getElementById('editRecordForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const location = document.getElementById('edit_location').value.trim();
+    const { district, province } = parseLocationParts(location);
+    const systemSize = document.getElementById('edit_systemSize').value.trim();
+
+    const updated = {
+      requestId: document.getElementById('edit_requestId').value.trim(),
+      status: document.getElementById('edit_status').value.trim(),
+      fullName: document.getElementById('edit_fullName').value.trim(),
+      phone: document.getElementById('edit_phone').value.trim(),
+      location,
+      district,
+      province,
+      installType: document.getElementById('edit_installType').value.trim(),
+      systemSize,
+      systemSizeKw: parseKwNumber(systemSize),
+      excessPower: document.getElementById('edit_excessPower').value.trim(),
+      bankLoan: document.getElementById('edit_bankLoan').value.trim(),
+      callbackTime: document.getElementById('edit_callbackTime').value.trim(),
+      confirmDeadline: document.getElementById('edit_confirmDeadline').value.trim(),
+      viewableUntil: document.getElementById('edit_viewableUntil').value.trim(),
+      interestConfirmedDate: document.getElementById('edit_interestConfirmedDate').value.trim(),
+      provider: document.getElementById('edit_provider').value.trim()
+    };
+
+    const existing = allRecordsRef.find((r) => r.requestId === updated.requestId);
+    if (existing) {
+      updated.sourceFile = existing.sourceFile || '';
+    }
+
+    if (onEditCallback) {
+      await onEditCallback(updated);
+    }
+    closeEdit();
+  });
+}
+
+export function setTableRecords(records = []) {
+  allRecordsRef = records;
+  populateDynamicFilterOptions(records);
+  applyFiltersAndRender();
+}
+
+export function getFilteredRecords() {
+  return filteredRecordsRef;
+}
+
+function populateDynamicFilterOptions(records) {
+  const statusSel = document.getElementById('filterStatus');
+  const provSel = document.getElementById('filterProvince');
+  if (!statusSel || !provSel) return;
+
+  const curStatus = statusSel.value;
+  const curProv = provSel.value;
+
+  const statuses = [...new Set(records.map((r) => r.status).filter(Boolean))].sort();
+  const provinces = [...new Set(records.map((r) => r.province).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, 'th')
+  );
+
+  statusSel.innerHTML =
+    '<option value="">ทุกสถานะ</option>' +
+    statuses.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+  statusSel.value = curStatus;
+
+  provSel.innerHTML =
+    '<option value="">ทุกจังหวัด</option>' +
+    provinces.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  provSel.value = curProv;
+}
+
+function applyFiltersAndRender() {
+  const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+  const fStatus = document.getElementById('filterStatus')?.value || '';
+  const fProv = document.getElementById('filterProvince')?.value || '';
+  const fExcess = document.getElementById('filterExcessPower')?.value || '';
+  const fLoan = document.getElementById('filterBankLoan')?.value || '';
+
+  filteredRecordsRef = allRecordsRef.filter((r) => {
+    if (fStatus && r.status !== fStatus) return false;
+    if (fProv && r.province !== fProv) return false;
+    if (fExcess && r.excessPower !== fExcess) return false;
+    if (fLoan && r.bankLoan !== fLoan) return false;
+    if (q) {
+      const hay = [
+        r.requestId,
+        r.fullName,
+        r.phone,
+        r.location,
+        r.district,
+        r.province,
+        r.installType,
+        r.systemSize,
+        r.provider
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  renderTableRows(filteredRecordsRef);
+}
+
+function renderTableRows(rows) {
+  const tbody = document.getElementById('registrantsTableBody');
+  const countEl = document.getElementById('tableCountText');
+  if (!tbody) return;
+
+  if (countEl) {
+    countEl.textContent = `แสดง ${rows.length.toLocaleString('th-TH')} จาก ${allRecordsRef.length.toLocaleString('th-TH')} รายการ`;
+  }
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="15" class="empty-cell">ไม่พบข้อมูลที่ตรงกับเงื่อนไข</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows
+    .map(
+      (r) => `
+      <tr>
+        <td><span class="ref-code">${escapeHtml(r.requestId)}</span></td>
+        <td>${renderStatusBadge(r.status)}</td>
+        <td><strong>${escapeHtml(r.fullName)}</strong></td>
+        <td><a class="phone-link" href="tel:${escapeHtml(r.phone)}">${escapeHtml(r.phone)}</a></td>
+        <td>${escapeHtml(r.location)}</td>
+        <td>${escapeHtml(r.installType)}</td>
+        <td><strong>${escapeHtml(r.systemSize)}</strong></td>
+        <td>${escapeHtml(r.excessPower)}</td>
+        <td>${escapeHtml(r.bankLoan)}</td>
+        <td>${escapeHtml(r.callbackTime)}</td>
+        <td>${escapeHtml(r.confirmDeadline)}</td>
+        <td>${escapeHtml(r.viewableUntil)}</td>
+        <td>${escapeHtml(r.interestConfirmedDate)}</td>
+        <td>${escapeHtml(r.provider)}</td>
+        <td>
+          <div class="action-cell">
+            <button class="icon-btn" data-action="edit" data-id="${escapeHtml(r.requestId)}" title="แก้ไข">
+              <i data-lucide="pencil"></i>
+            </button>
+            <button class="icon-btn danger" data-action="delete" data-id="${escapeHtml(r.requestId)}" title="ลบ">
+              <i data-lucide="trash-2"></i>
+            </button>
+          </div>
+        </td>
+      </tr>
+    `
+    )
+    .join('');
+
+  if (window.lucide) {
+    window.lucide.createIcons({ nodes: [tbody] });
+  }
+
+  tbody.querySelectorAll('button[data-action="edit"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rec = allRecordsRef.find((r) => r.requestId === btn.dataset.id);
+      if (rec) openEditModal(rec);
+    });
+  });
+
+  tbody.querySelectorAll('button[data-action="delete"]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id;
+      if (confirm(`ยืนยันการลบข้อมูลรหัส ${id} ออกจากระบบ?`)) {
+        if (onDeleteCallback) await onDeleteCallback(id);
+      }
+    });
+  });
+}
+
+function openEditModal(rec) {
+  const fields = [
+    'requestId',
+    'status',
+    'fullName',
+    'phone',
+    'location',
+    'installType',
+    'systemSize',
+    'excessPower',
+    'bankLoan',
+    'callbackTime',
+    'confirmDeadline',
+    'viewableUntil',
+    'interestConfirmedDate',
+    'provider'
+  ];
+  fields.forEach((f) => {
+    const el = document.getElementById(`edit_${f}`);
+    if (el) el.value = rec[f] || '';
+  });
+  document.getElementById('editModal').hidden = false;
+}
+
+/**
+ * Export records to a clean, formatted Excel (.xlsx) workbook with 2 sheets:
+ * 1. รายชื่อผู้ลงทะเบียน (all 20 columns with Thai headers)
+ * 2. สรุปภาพรวม (Summary KPIs & Province breakdown)
+ */
+export function exportToExcel(records, filePrefix = 'lumos_solar_registrants') {
+  if (!window.XLSX) {
+    alert('ไม่สามารถโหลดไลบรารี SheetJS ได้ กรุณาตรวจสอบอินเทอร์เน็ต');
+    return false;
+  }
+
+  if (!records || records.length === 0) {
+    alert('ไม่มีข้อมูลสำหรับส่งออก Excel');
+    return false;
+  }
+
+  const rows = records.map((r, idx) => ({
+    'ลำดับ': idx + 1,
+    'รหัสคำขอติดต่อกลับ': r.requestId || '',
+    'สถานะคำขอ': r.status || '',
+    'ชื่อ-นามสกุล': r.fullName || '',
+    'เบอร์โทรศัพท์': r.phone || '',
+    'พื้นที่ติดตั้ง': r.location || '',
+    'อำเภอ/เขต': r.district || '',
+    'จังหวัด': r.province || '',
+    'รูปแบบการติดตั้ง': r.installType || '',
+    'ขนาดระบบที่วางแผน': r.systemSize || '',
+    'ขนาด (kW)': Number(r.systemSizeKw) || 0,
+    'ขายไฟส่วนเกิน': r.excessPower || '',
+    'สินเชื่อธนาคาร': r.bankLoan || '',
+    'ช่วงเวลาสะดวกให้ติดต่อกลับ': r.callbackTime || '',
+    'ยืนยันการติดต่อภายใน': r.confirmDeadline || '',
+    'ดูข้อมูลได้ถึง': r.viewableUntil || '',
+    'วันที่ยืนยันสนใจรับงาน': r.interestConfirmedDate || '',
+    'ผู้ให้บริการ': r.provider || '',
+    'ไฟล์ต้นทาง': r.sourceFile || '',
+    'วันที่บันทึกเข้าระบบ': r.importedAt || ''
+  }));
+
+  const wb = window.XLSX.utils.book_new();
+  const ws = window.XLSX.utils.json_to_sheet(rows);
+
+  // Set readable column widths
+  ws['!cols'] = [
+    { wch: 7 },  // ลำดับ
+    { wch: 20 }, // รหัสคำขอ
+    { wch: 14 }, // สถานะ
+    { wch: 24 }, // ชื่อ-นามสกุล
+    { wch: 15 }, // เบอร์โทร
+    { wch: 24 }, // พื้นที่ติดตั้ง
+    { wch: 15 }, // อำเภอ
+    { wch: 15 }, // จังหวัด
+    { wch: 22 }, // รูปแบบการติดตั้ง
+    { wch: 14 }, // ขนาดระบบ
+    { wch: 11 }, // kW
+    { wch: 14 }, // ขายไฟส่วนเกิน
+    { wch: 16 }, // สินเชื่อธนาคาร
+    { wch: 18 }, // ช่วงเวลาสะดวก
+    { wch: 24 }, // ยืนยันติดต่อภายใน
+    { wch: 24 }, // ดูข้อมูลได้ถึง
+    { wch: 18 }, // ยืนยันรับงานเมื่อ
+    { wch: 32 }, // ผู้ให้บริการ
+    { wch: 24 }, // ไฟล์ต้นทาง
+    { wch: 20 }  // วันที่บันทึก
+  ];
+
+  window.XLSX.utils.book_append_sheet(wb, ws, 'ผู้ลงทะเบียน');
+
+  // Summary sheet
+  const totalKw = records.reduce((s, r) => s + (Number(r.systemSizeKw) || 0), 0);
+  const contacted = records.filter((r) => String(r.status || '').includes('ติดต่อแล้ว')).length;
+  const sellPower = records.filter((r) => String(r.excessPower || '').trim() === 'ขายไฟ').length;
+  const wantLoan = records.filter(
+    (r) => String(r.bankLoan || '').includes('ขอสินเชื่อ') && !String(r.bankLoan || '').includes('ไม่ขอ')
+  ).length;
+
+  const summaryRows = [
+    { 'หัวข้อสรุป': 'จำนวนผู้ลงทะเบียนทั้งหมด (ราย)', 'ค่า': records.length },
+    { 'หัวข้อสรุป': 'กำลังผลิตวางแผนรวม (kW)', 'ค่า': totalKw },
+    { 'หัวข้อสรุป': 'สถานะติดต่อแล้ว (ราย)', 'ค่า': contacted },
+    { 'หัวข้อสรุป': 'ต้องการขายไฟส่วนเกิน (ราย)', 'ค่า': sellPower },
+    { 'หัวข้อสรุป': 'ต้องการขอสินเชื่อธนาคาร (ราย)', 'ค่า': wantLoan },
+    { 'หัวข้อสรุป': 'วันที่ส่งออกไฟล์', 'ค่า': new Date().toLocaleString('th-TH') }
+  ];
+
+  const wsSummary = window.XLSX.utils.json_to_sheet(summaryRows);
+  wsSummary['!cols'] = [{ wch: 34 }, { wch: 22 }];
+  window.XLSX.utils.book_append_sheet(wb, wsSummary, 'สรุปภาพรวม');
+
+  const dateTag = new Date().toISOString().slice(0, 10);
+  window.XLSX.writeFile(wb, `${filePrefix}_${dateTag}.xlsx`);
+  return true;
+}

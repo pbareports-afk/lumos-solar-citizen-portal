@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lumos Solar — ระบบบันทึกผู้ลงทะเบียนโครงการโซลาร์ภาคประชาชน</title>
+
+  <!-- Official Lumos Font: IBM Plex Sans Thai -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Styles -->
+  <link rel="stylesheet" href="./css/styles.css" />
+
+  <!-- CDN Libraries (Zero build step, 100% free for GitHub Pages) -->
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-badge">
+          <i data-lucide="sun" class="icon-sun"></i>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">LUMOS SOLAR</div>
+          <div class="brand-sub">โซลาร์ภาคประชาชน</div>
+        </div>
+        <button class="icon-btn mobile-only" id="closeSidebarBtn" aria-label="ปิดเมนู">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="dashboard">
+          <i data-lucide="layout-dashboard"></i>
+          <span>แดชบอร์ดภาพรวม</span>
+        </button>
+        <button class="nav-item" data-view="import">
+          <i data-lucide="file-up"></i>
+          <span>นำเข้าไฟล์ PDF / Word</span>
+          <span class="nav-badge" id="importQueueBadge" hidden>0</span>
+        </button>
+        <button class="nav-item" data-view="registrants">
+          <i data-lucide="users"></i>
+          <span>รายชื่อผู้ลงทะเบียน</span>
+          <span class="nav-count" id="navTotalCount">0</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <i data-lucide="settings"></i>
+          <span>ตั้งค่า Google Sheet</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="connection-card" id="connectionCard">
+          <div class="connection-dot disconnected" id="connectionDot"></div>
+          <div class="connection-info">
+            <div class="connection-title" id="connectionTitle">โหมดทดลอง (Demo)</div>
+            <div class="connection-sub" id="connectionSub">ยังไม่ได้เชื่อม Google Sheet</div>
+          </div>
+        </div>
+        <div class="provider-foot">บริษัท ลูมอส โซลาร์ จำกัด (P00777)</div>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Main Workspace -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="openSidebarBtn" aria-label="เปิดเมนู">
+            <i data-lucide="menu"></i>
+          </button>
+          <div>
+            <h1 class="page-title" id="pageTitle">แดชบอร์ดภาพรวม</h1>
+            <p class="page-subtitle" id="pageSubtitle">สรุปข้อมูลผู้ลงทะเบียนโครงการโซลาร์ภาคประชาชน</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-outline" id="refreshBtn" title="ซิงค์ข้อมูลล่าสุดจาก Google Sheet">
+            <i data-lucide="refresh-cw"></i>
+            <span>รีเฟรช</span>
+          </button>
+          <button class="btn btn-primary" id="quickExportBtn">
+            <i data-lucide="file-spreadsheet"></i>
+            <span>ส่งออก Excel</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- VIEW 1: DASHBOARD -->
+        <section class="view active" id="view-dashboard">
+          <!-- KPI Grid -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">ผู้ลงทะเบียนทั้งหมด</span>
+                <span class="kpi-icon navy"><i data-lucide="users"></i></span>
+              </div>
+              <div class="kpi-value" id="kpiTotal">0</div>
+              <div class="kpi-meta" id="kpiTotalMeta">0 จังหวัด</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">กำลังผลิตวางแผนรวม</span>
+                <span class="kpi-icon solar"><i data-lucide="zap"></i></span>
+              </div>
+              <div class="kpi-value" id="kpiTotalKw">0 kW</div>
+              <div class="kpi-meta" id="kpiAvgKw">เฉลี่ย 0 kW / ราย</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">ติดต่อแล้ว</span>
+                <span class="kpi-icon emerald"><i data-lucide="check-circle-2"></i></span>
+              </div>
+              <div class="kpi-value" id="kpiContacted">0</div>
+              <div class="kpi-meta" id="kpiContactedPct">0% ของทั้งหมด</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">ต้องการขายไฟส่วนเกิน</span>
+                <span class="kpi-icon blue"><i data-lucide="trending-up"></i></span>
+              </div>
+              <div class="kpi-value" id="kpiSellPower">0</div>
+              <div class="kpi-meta" id="kpiLoanMeta">ขอสินเชื่อ 0 ราย</div>
+            </div>
+          </div>
+
+          <!-- Charts Row 1 -->
+          <div class="charts-grid">
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2 class="card-title">จังหวัดที่มีผู้ลงทะเบียนสูงสุด (Top 10)</h2>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="chartProvince"></canvas>
+              </div>
+            </div>
+
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2 class="card-title">ขนาดระบบที่วางแผน (kW)</h2>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="chartSystemSize"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Charts Row 2 -->
+          <div class="charts-grid three-col">
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2 class="card-title">รูปแบบการติดตั้ง / หลังคา</h2>
+              </div>
+              <div class="chart-wrap small">
+                <canvas id="chartInstallType"></canvas>
+              </div>
+            </div>
+
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2 class="card-title">การขายไฟส่วนเกิน</h2>
+              </div>
+              <div class="chart-wrap small">
+                <canvas id="chartExcessPower"></canvas>
+              </div>
+            </div>
+
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2 class="card-title">ความต้องการสินเชื่อธนาคาร</h2>
+              </div>
+              <div class="chart-wrap small">
+                <canvas id="chartBankLoan"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent & Upcoming Deadlines -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">รายการล่าสุด & กำหนดยืนยันการติดต่อ</h2>
+                <p class="card-sub">แสดง 8 รายการล่าสุดที่นำเข้าในระบบ</p>
+              </div>
+              <button class="btn btn-sm btn-outline" id="gotoRegistrantsBtn">
+                <span>ดูทั้งหมด</span>
+                <i data-lucide="arrow-right"></i>
+              </button>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>เลขอ้างอิง</th>
+                    <th>ชื่อ-นามสกุล</th>
+                    <th>เบอร์โทร</th>
+                    <th>พื้นที่ติดตั้ง</th>
+                    <th>ขนาด</th>
+                    <th>สถานะ</th>
+                    <th>ยืนยันติดต่อภายใน</th>
+                  </tr>
+                </thead>
+                <tbody id="dashboardRecentBody">
+                  <tr><td colspan="7" class="empty-cell">ยังไม่มีข้อมูล</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: IMPORT PDF / WORD / IMAGES -->
+        <section class="view" id="view-import">
+          <div class="import-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">อัปโหลดไฟล์ PDF, Word (.docx) หรือรูปแคป</h2>
+                  <p class="card-sub">ระบบจะแตกภาพแคปหน้าจอทุกหน้าและดึงข้อมูลทั้ง 17 ช่องให้อัตโนมัติ (ฟรี 100% ผ่าน Google Drive OCR)</p>
+                </div>
+                <div class="ocr-engine-pill" id="ocrEnginePill">
+                  <i data-lucide="cpu"></i>
+                  <span>Google Drive OCR (ฟรี)</span>
+                </div>
+              </div>
+
+              <!-- Dropzone -->
+              <div class="dropzone" id="dropzone">
+                <input
+                  type="file"
+                  id="fileInput"
+                  accept=".pdf,.docx,image/png,image/jpeg,image/webp"
+                  multiple
+                  hidden
+                />
+                <div class="dropzone-icon">
+                  <i data-lucide="upload-cloud"></i>
+                </div>
+                <div class="dropzone-title">ลากไฟล์มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์</div>
+                <div class="dropzone-sub">
+                  รองรับ <strong>PDF</strong> (หลายหน้า), <strong>Word (.docx)</strong> (ดึงรูปที่แปะข้างในอัตโนมัติ) และไฟล์รูปภาพ <strong>PNG / JPG</strong>
+                </div>
+                <div class="dropzone-actions">
+                  <button type="button" class="btn btn-primary" id="chooseFilesBtn">
+                    <i data-lucide="folder-open"></i>
+                    <span>เลือกไฟล์จากเครื่อง</span>
+                  </button>
+                  <button type="button" class="btn btn-outline" id="pasteRawTextBtn">
+                    <i data-lucide="clipboard-paste"></i>
+                    <span>วางข้อความ OCR โดยตรง</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Processing Progress -->
+              <div class="progress-panel" id="progressPanel" hidden>
+                <div class="progress-header">
+                  <span class="progress-label" id="progressLabel">กำลังเตรียมไฟล์...</span>
+                  <span class="progress-pct" id="progressPct">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-bar" id="progressBar" style="width: 0%"></div>
+                </div>
+                <div class="progress-detail" id="progressDetail"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Extracted Preview & Review Table -->
+          <div class="card" id="reviewCard" hidden>
+            <div class="card-header wrap">
+              <div>
+                <h2 class="card-title">ตรวจสอบและแก้ไขข้อมูลก่อนบันทึก (<span id="reviewCount">0</span> รายการ)</h2>
+                <p class="card-sub">คลิกที่ช่องใดก็ได้เพื่อแก้ไข หรือคลิกรูปย่อเพื่อซูมตรวจเทียบกับภาพต้นฉบับ — ระบบตรวจเช็กเลขอ้างอิงซ้ำ (CB-...) ให้อัตโนมัติ</p>
+              </div>
+              <div class="review-actions">
+                <label class="duplicate-select-wrap">
+                  <span>หากพบเลขอ้างอิงซ้ำ:</span>
+                  <select id="duplicateModeSelect" class="select-input">
+                    <option value="overwrite">อัปเดตทับข้อมูลเดิม</option>
+                    <option value="skip">ข้ามรายการซ้ำ</option>
+                  </select>
+                </label>
+                <button class="btn btn-outline" id="clearReviewBtn">
+                  <i data-lucide="trash-2"></i>
+                  <span>ล้างรายการ</span>
+                </button>
+                <button class="btn btn-primary" id="saveBatchBtn">
+                  <i data-lucide="save"></i>
+                  <span>บันทึกลง Google Sheet</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="duplicate-summary" id="duplicateSummary" hidden>
+              <i data-lucide="alert-triangle"></i>
+              <span id="duplicateSummaryText"></span>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table editable-table">
+                <thead>
+                  <tr>
+                    <th style="width: 56px;">รูป</th>
+                    <th>สถานะซ้ำ</th>
+                    <th>รหัสคำขอ (CB-...)</th>
+                    <th>สถานะคำขอ</th>
+                    <th>ชื่อ-นามสกุล</th>
+                    <th>เบอร์โทรศัพท์</th>
+                    <th>พื้นที่ติดตั้ง</th>
+                    <th>รูปแบบการติดตั้ง</th>
+                    <th>ขนาดระบบ</th>
+                    <th>ขายไฟส่วนเกิน</th>
+                    <th>สินเชื่อธนาคาร</th>
+                    <th>ช่วงเวลาสะดวก</th>
+                    <th>ยืนยันติดต่อภายใน</th>
+                    <th>ดูข้อมูลได้ถึง</th>
+                    <th>วันที่ยืนยันรับงาน</th>
+                    <th>ผู้ให้บริการ</th>
+                    <th style="width: 48px;">ลบ</th>
+                  </tr>
+                </thead>
+                <tbody id="reviewTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: REGISTRANTS TABLE -->
+        <section class="view" id="view-registrants">
+          <div class="card">
+            <div class="toolbar">
+              <div class="search-box">
+                <i data-lucide="search"></i>
+                <input
+                  type="text"
+                  id="searchInput"
+                  placeholder="ค้นหาชื่อ, เบอร์โทร, เลขอ้างอิง CB-..., อำเภอ, จังหวัด..."
+                />
+              </div>
+
+              <div class="filters-row">
+                <select id="filterStatus" class="select-input">
+                  <option value="">ทุกสถานะ</option>
+                </select>
+                <select id="filterProvince" class="select-input">
+                  <option value="">ทุกจังหวัด</option>
+                </select>
+                <select id="filterExcessPower" class="select-input">
+                  <option value="">ขายไฟส่วนเกิน (ทั้งหมด)</option>
+                  <option value="ขายไฟ">ขายไฟ</option>
+                  <option value="ไม่ขายไฟ">ไม่ขายไฟ</option>
+                </select>
+                <select id="filterBankLoan" class="select-input">
+                  <option value="">สินเชื่อธนาคาร (ทั้งหมด)</option>
+                  <option value="ขอสินเชื่อ">ขอสินเชื่อ</option>
+                  <option value="ไม่ขอสินเชื่อ">ไม่ขอสินเชื่อ</option>
+                </select>
+                <button class="btn btn-outline btn-sm" id="resetFiltersBtn">ล้างตัวกรอง</button>
+              </div>
+            </div>
+
+            <div class="table-meta-bar">
+              <span id="tableCountText">แสดง 0 จาก 0 รายการ</span>
+              <div class="table-meta-actions">
+                <button class="btn btn-sm btn-outline" id="exportFilteredExcelBtn">
+                  <i data-lucide="download"></i>
+                  <span>ส่งออก Excel (ตามตัวกรอง)</span>
+                </button>
+                <button class="btn btn-sm btn-primary" id="exportAllExcelBtn">
+                  <i data-lucide="file-spreadsheet"></i>
+                  <span>ส่งออก Excel ทั้งหมด</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>รหัสคำขอ</th>
+                    <th>สถานะ</th>
+                    <th>ชื่อ-นามสกุล</th>
+                    <th>เบอร์โทรศัพท์</th>
+                    <th>พื้นที่ติดตั้ง</th>
+                    <th>รูปแบบการติดตั้ง</th>
+                    <th>ขนาดระบบ</th>
+                    <th>ขายไฟส่วนเกิน</th>
+                    <th>สินเชื่อธนาคาร</th>
+                    <th>ช่วงเวลาสะดวก</th>
+                    <th>ยืนยันติดต่อภายใน</th>
+                    <th>ดูข้อมูลได้ถึง</th>
+                    <th>ยืนยันรับงานเมื่อ</th>
+                    <th>ผู้ให้บริการ</th>
+                    <th>จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody id="registrantsTableBody">
+                  <tr><td colspan="15" class="empty-cell">ยังไม่มีข้อมูล</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SETTINGS -->
+        <section class="view" id="view-settings">
+          <div class="settings-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">เชื่อมต่อ Google Apps Script & Google Sheet</h2>
+                  <p class="card-sub">วาง Web App URL ที่ได้จากการ Deploy ใน Google Apps Script เพื่อใช้งานฐานข้อมูลและระบบอ่านรูป (OCR) ฟรี 100%</p>
+                </div>
+              </div>
+
+              <div class="form-stack">
+                <div class="form-group">
+                  <label for="gasUrlInput">Google Apps Script Web App URL</label>
+                  <input
+                    type="url"
+                    id="gasUrlInput"
+                    class="text-input"
+                    placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                  />
+                  <small class="help-text">URL นี้จะถูกบันทึกไว้ในเบราว์เซอร์ของคุณ (LocalStorage) และสามารถฝังค่าเริ่มต้นในไฟล์ <code>js/config.js</code> ได้</small>
+                </div>
+
+                <div class="btn-row">
+                  <button class="btn btn-primary" id="saveSettingsBtn">
+                    <i data-lucide="save"></i>
+                    <span>บันทึกและทดสอบการเชื่อมต่อ</span>
+                  </button>
+                  <button class="btn btn-outline" id="testConnectionBtn">
+                    <i data-lucide="wifi"></i>
+                    <span>ทดสอบการเชื่อมต่อ</span>
+                  </button>
+                  <button class="btn btn-outline" id="loadDemoDataBtn">
+                    <i data-lucide="sparkles"></i>
+                    <span>โหลดข้อมูลตัวอย่าง (Demo)</span>
+                  </button>
+                </div>
+
+                <div class="status-box" id="connectionTestResult" hidden></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">ขั้นตอนติดตั้งแบบย่อ (ฟรี 100%)</h2>
+              </div>
+              <ol class="setup-steps">
+                <li>สร้าง <strong>Google Sheet</strong> ใหม่สำหรับเก็บข้อมูลโครงการโซลาร์ภาคประชาชน</li>
+                <li>ไปที่เมนู <strong>ส่วนขยาย (Extensions) → Apps Script</strong></li>
+                <li>คัดลอกโค้ดจากไฟล์ <code>gas/Code.gs</code> ไปวางแทนที่ทั้งหมดแล้วกดบันทึก</li>
+                <li>คลิกปุ่ม <strong>+</strong> ข้างเมนู <strong>บริการ (Services)</strong> ด้านซ้าย → เลือก <strong>Drive API</strong> → กด <strong>เพิ่ม (Add)</strong> เพื่อเปิดระบบอ่านภาษาไทยจากรูปภาพฟรี</li>
+                <li>กด <strong>ทำให้ใช้งานได้ (Deploy) → การทำให้ใช้งานได้รายการใหม่ → เว็บแอป</strong> ตั้งค่า <em>ดำเนินการในฐานะ: ฉัน</em> และ <em>ผู้ที่มีสิทธิ์เข้าถึง: ทุกคน</em></li>
+                <li>นำ <strong>Web App URL</strong> ที่ได้มาวางในช่องด้านซ้ายแล้วกดบันทึก</li>
+              </ol>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Image Zoom Modal -->
+  <div class="modal-overlay" id="imageModal" hidden>
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="imageModalTitle">ภาพต้นฉบับ</h3>
+        <button class="icon-btn" id="closeImageModal"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body image-preview-body">
+        <img id="imageModalImg" src="" alt="Preview" />
+        <details class="raw-ocr-details">
+          <summary>ดูข้อความดิบที่อ่านได้จาก OCR</summary>
+          <pre id="imageModalRawText"></pre>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Registrant Modal -->
+  <div class="modal-overlay" id="editModal" hidden>
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>แก้ไขข้อมูลผู้ลงทะเบียน</h3>
+        <button class="icon-btn" id="closeEditModal"><i data-lucide="x"></i></button>
+      </div>
+      <form id="editRecordForm" class="modal-body">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>รหัสคำขอติดต่อกลับ (ไม่สามารถเปลี่ยนได้)</label>
+            <input type="text" id="edit_requestId" class="text-input" readonly />
+          </div>
+          <div class="form-group">
+            <label>สถานะคำขอ</label>
+            <input type="text" id="edit_status" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>ชื่อ-นามสกุล</label>
+            <input type="text" id="edit_fullName" class="text-input" required />
+          </div>
+          <div class="form-group">
+            <label>เบอร์โทรศัพท์</label>
+            <input type="text" id="edit_phone" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>พื้นที่ติดตั้ง</label>
+            <input type="text" id="edit_location" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>รูปแบบการติดตั้ง</label>
+            <input type="text" id="edit_installType" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>ขนาดระบบที่วางแผน</label>
+            <input type="text" id="edit_systemSize" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>ขายไฟส่วนเกิน</label>
+            <input type="text" id="edit_excessPower" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>สินเชื่อธนาคาร</label>
+            <input type="text" id="edit_bankLoan" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>ช่วงเวลาสะดวกให้ติดต่อกลับ</label>
+            <input type="text" id="edit_callbackTime" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>ยืนยันการติดต่อภายใน</label>
+            <input type="text" id="edit_confirmDeadline" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>ดูข้อมูลได้ถึง</label>
+            <input type="text" id="edit_viewableUntil" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>วันที่ยืนยันสนใจรับงาน</label>
+            <input type="text" id="edit_interestConfirmedDate" class="text-input" />
+          </div>
+          <div class="form-group">
+            <label>ผู้ให้บริการ</label>
+            <input type="text" id="edit_provider" class="text-input" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="cancelEditBtn">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary" id="submitEditBtn">บันทึกการแก้ไข</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Paste Raw OCR Text Modal -->
+  <div class="modal-overlay" id="pasteModal" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>วางข้อความเพื่อแยกข้อมูลอัตโนมัติ</h3>
+        <button class="icon-btn" id="closePasteModal"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="card-sub" style="margin-bottom: 10px;">
+          วางข้อความที่คัดลอกมาจากหน้าเว็บหรือรูปภาพ (รองรับหลายรายการพร้อมกัน ระบบจะแยกตามรหัส <code>CB-...</code>)
+        </p>
+        <textarea id="pasteTextarea" class="textarea-input" rows="10" placeholder="คำขอติดต่อกลับ CB-3JP94JNAHJCR&#10;ติดต่อแล้ว&#10;สุกัญญา ปัญญาใส&#10;091-737-7903&#10;..."></textarea>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="cancelPasteBtn">ยกเลิก</button>
+          <button type="button" class="btn btn-primary" id="parsePastedTextBtn">แยกข้อมูลเข้าตารางตรวจสอบ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
