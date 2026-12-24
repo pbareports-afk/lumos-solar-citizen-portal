@@ -369,6 +369,8 @@ function renderPagination(totalFiltered, totalPages) {
 
   if (totalFiltered <= PAGE_SIZE) {
     bar.hidden = true;
+    info.textContent = '';
+    controls.innerHTML = '';
     return;
   }
 

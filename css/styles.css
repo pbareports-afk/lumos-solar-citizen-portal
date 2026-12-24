@@ -32,6 +32,10 @@
   padding: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   font-family: 'IBM Plex Sans Thai', -apple-system, BlinkMacSystemFont, sans-serif;
   background: var(--bg);

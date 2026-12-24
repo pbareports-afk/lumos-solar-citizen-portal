@@ -657,6 +657,8 @@ function renderComparePagination(total, totalPages) {
 
   if (total <= COMPARE_PAGE_SIZE) {
     bar.hidden = true;
+    info.textContent = '';
+    controls.innerHTML = '';
     return;
   }
 
