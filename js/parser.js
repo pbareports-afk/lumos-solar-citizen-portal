@@ -539,23 +539,35 @@ function isFooterOrStatusLine(line) {
 function extractFullName(lines, requestId, status, phone) {
   const phoneDigits = phone && /\d{7,}/.test(phone.replace(/\D/g, '')) ? phone.replace(/\D/g, '') : '';
   const contactLower = phone ? phone.toLowerCase() : '';
-  const stopIdx = lines.findIndex(
-    (l) =>
-      matchTableLabel(l) ||
-      (phoneDigits && l.replace(/\D/g, '').includes(phoneDigits)) ||
-      (contactLower && l.toLowerCase().includes(contactLower))
-  );
-  const limit = stopIdx > 0 ? stopIdx : Math.min(lines.length, 6);
 
-  for (let i = 0; i < limit; i++) {
+  // Start AFTER the "คำขอติดต่อกลับ CB-..." header line so website top-bar chrome
+  // (e.g. "วิธีใช้งาน", "สำหรับผู้ให้บริการติดตั้ง", browser tabs) is NEVER picked as fullName!
+  const headerIdx = lines.findIndex(
+    (l) =>
+      (requestId && l.toUpperCase().includes(requestId) && !l.includes('เลขอ้างอิง')) ||
+      stripToneMarks(l).includes('คาขอติดต่อกลับ') ||
+      stripToneMarks(l).includes('คำขอติดต่อกลับ')
+  );
+  const startIdx = headerIdx >= 0 ? headerIdx + 1 : 0;
+
+  const stopIdx = lines.findIndex(
+    (l, idx) =>
+      idx >= startIdx &&
+      (matchTableLabel(l) ||
+        (phoneDigits && l.replace(/\D/g, '').includes(phoneDigits)) ||
+        (contactLower && l.toLowerCase().includes(contactLower)))
+  );
+  const limit = stopIdx > startIdx ? stopIdx : Math.min(lines.length, startIdx + 6);
+
+  for (let i = startIdx; i < limit; i++) {
     let line = lines[i];
     if (!line) continue;
     const s = stripToneMarks(line);
     if (s.includes('คาขอติดต่อกลับ') || s.includes('คำขอติดต่อกลับ')) continue;
-    if (s.includes('ผูใหบริการ') || s.includes('โครงการโซลาร')) continue;
+    if (s.includes('ผูใหบริการ') || s.includes('โครงการโซลาร') || s.includes('วิธีใชงาน') || s.includes('ออกจากระบบ') || s.includes('หนาหลัก')) continue;
     if (requestId && line.toUpperCase().includes(requestId)) continue;
     if (status && line === status) continue;
-    if (/^[\d\-\s+()📞☎]+$/.test(line)) continue;
+    if (/^[\d\-\s+()📞☎©®•·?]+$/.test(line)) continue;
     if (/@/.test(line)) continue;
     if (matchTableLabel(line)) continue;
 
