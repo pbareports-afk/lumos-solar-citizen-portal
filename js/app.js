@@ -18,6 +18,7 @@ import {
 import { renderDashboard } from './dashboard.js';
 import { initTableModule, setTableRecords, exportToExcel } from './table.js';
 import { initImporterModule, renderReviewTable } from './importer.js';
+import { initCompareModule, refreshComparisonIfLoaded } from './compare.js';
 import { normalizeThaiProvince, parseLocationParts, cleanAndNormalizeRecord } from './parser.js';
 
 const VIEW_META = {
@@ -32,6 +33,10 @@ const VIEW_META = {
   registrants: {
     title: 'รายชื่อผู้ลงทะเบียนทั้งหมด',
     subtitle: 'ค้นหา กรองข้อมูล แก้ไข และส่งออกเป็นไฟล์ Excel (.xlsx)'
+  },
+  compare: {
+    title: 'เทียบรายชื่อกับไฟล์การไฟฟ้า (PEA)',
+    subtitle: 'ตรวจสอบว่าตรงกับรายชื่อในระบบ Lumos กี่ราย และขาดใครไปบ้าง พร้อมส่งออกรายงาน Excel'
   },
   settings: {
     title: 'ตั้งค่าการเชื่อมต่อ Google Sheet',
@@ -75,6 +80,11 @@ async function bootstrap() {
     onSaved: async () => {
       await reloadRecords();
     },
+    showToast
+  });
+
+  initCompareModule({
+    getLumosRecords: () => allRecords,
     showToast
   });
 
@@ -260,6 +270,7 @@ async function reloadRecords(notify = false) {
     renderDashboard(allRecords);
     setTableRecords(allRecords);
     renderReviewTable();
+    refreshComparisonIfLoaded();
     if (notify) {
       showToast(`ซิงค์ข้อมูลล่าสุดแล้ว (${validCount} รายการ)`, 'success');
     }

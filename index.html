@@ -61,6 +61,10 @@
           <span>รายชื่อผู้ลงทะเบียน</span>
           <span class="nav-count" id="navTotalCount">0</span>
         </button>
+        <button class="nav-item" data-view="compare">
+          <i data-lucide="file-check-2"></i>
+          <span>เทียบไฟล์การไฟฟ้า</span>
+        </button>
         <button class="nav-item" data-view="settings">
           <i data-lucide="settings"></i>
           <span>ตั้งค่า Google Sheet</span>
@@ -463,7 +467,137 @@
           </div>
         </section>
 
-        <!-- VIEW 4: SETTINGS -->
+        <!-- VIEW 4: COMPARE WITH PEA EXCEL -->
+        <section class="view" id="view-compare">
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <h2 class="card-title">เทียบรายชื่อกับไฟล์ Excel ของการไฟฟ้า (PEA)</h2>
+                <p class="card-sub">อัปโหลดไฟล์ Excel จากการไฟฟ้า (เช่น กฟฉ.3) ระบบจะเทียบกับรายชื่อใน Google Sheet ของ Lumos ทันทีว่าตรงกันกี่คน และขาดใครไปบ้าง</p>
+              </div>
+              <button class="btn btn-primary" id="exportCompareExcelBtn">
+                <i data-lucide="file-spreadsheet"></i>
+                <span>ส่งออกรายงานผลการเทียบ (.xlsx)</span>
+              </button>
+            </div>
+
+            <div class="dropzone" id="peaDropzone">
+              <input type="file" id="peaFileInput" accept=".xlsx,.xls,.csv" hidden />
+              <div class="dropzone-icon">
+                <i data-lucide="file-spreadsheet"></i>
+              </div>
+              <div class="dropzone-title">ลากไฟล์ Excel ของการไฟฟ้ามาวางที่นี่ หรือคลิกเลือกไฟล์</div>
+              <div class="dropzone-sub">รองรับไฟล์ <strong>.xlsx / .xls / .csv</strong> — ประมวลผลในเบราว์เซอร์ทันที ไม่ส่งข้อมูลออกนอกเครื่อง</div>
+              <div class="dropzone-actions">
+                <button type="button" class="btn btn-primary" id="choosePeaFileBtn">
+                  <i data-lucide="folder-open"></i>
+                  <span>เลือกไฟล์ Excel การไฟฟ้า</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="compareResultsSection" hidden>
+            <!-- Comparison KPI Cards -->
+            <div class="kpi-grid" style="margin-bottom: 20px;">
+              <div class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">รายชื่อในไฟล์การไฟฟ้า</span>
+                  <span class="kpi-icon navy"><i data-lucide="file-spreadsheet"></i></span>
+                </div>
+                <div class="kpi-value" id="cmpKpiPeaTotal">0</div>
+                <div class="kpi-meta" id="cmpKpiPeaMeta">0 จังหวัด</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">ตรงกันในระบบ Lumos</span>
+                  <span class="kpi-icon emerald"><i data-lucide="check-circle-2"></i></span>
+                </div>
+                <div class="kpi-value" id="cmpKpiMatched">0</div>
+                <div class="kpi-meta" id="cmpKpiMatchedPct">0% ของไฟล์การไฟฟ้า</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">ขาดจากระบบ Lumos</span>
+                  <span class="kpi-icon red"><i data-lucide="user-x"></i></span>
+                </div>
+                <div class="kpi-value" style="color: var(--red);" id="cmpKpiMissing">0</div>
+                <div class="kpi-meta" id="cmpKpiMissingPct">0% ยังไม่มีในระบบ</div>
+              </div>
+
+              <div class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">มีเฉพาะในระบบ Lumos</span>
+                  <span class="kpi-icon blue"><i data-lucide="user-plus"></i></span>
+                </div>
+                <div class="kpi-value" id="cmpKpiOnlyLumos">0</div>
+                <div class="kpi-meta" id="cmpKpiOnlyLumosMeta">เฉพาะจังหวัดในไฟล์นี้</div>
+              </div>
+            </div>
+
+            <!-- Comparison Sub-Tabs & Table -->
+            <div class="card">
+              <div class="card-header wrap">
+                <div>
+                  <h2 class="card-title" id="compareFileNameLabel">ผลการเทียบรายชื่อ</h2>
+                </div>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="compareSameProvOnly" checked />
+                  <span>แท็บ "มีเฉพาะใน Lumos" แสดงเฉพาะจังหวัดที่มีในไฟล์การไฟฟ้านี้</span>
+                </label>
+              </div>
+
+              <div class="compare-tabs">
+                <button type="button" class="compare-tab-btn active" data-tab="missing">
+                  <span>ขาดจากระบบ Lumos</span>
+                  <span class="badge badge-red" id="tabCountMissing">0</span>
+                </button>
+                <button type="button" class="compare-tab-btn" data-tab="matched">
+                  <span>ตรงกันแล้ว</span>
+                  <span class="badge badge-green" id="tabCountMatched">0</span>
+                </button>
+                <button type="button" class="compare-tab-btn" data-tab="onlyLumos">
+                  <span>มีเฉพาะในระบบ Lumos</span>
+                  <span class="badge badge-blue" id="tabCountOnlyLumos">0</span>
+                </button>
+              </div>
+
+              <div class="toolbar" style="margin-top: 14px;">
+                <div class="filters-row">
+                  <div class="search-box" style="flex: 1; min-width: 220px;">
+                    <i data-lucide="search"></i>
+                    <input type="text" id="compareSearchInput" placeholder="ค้นหาชื่อ, เบอร์โทร, เลขที่ลงทะเบียน, CA, การไฟฟ้า, ที่อยู่..." />
+                  </div>
+                  <select id="compareProvinceFilter" class="select-input">
+                    <option value="">ทุกจังหวัด</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="table-meta-bar">
+                <span id="compareCountText">แสดง 0 รายการ</span>
+              </div>
+
+              <div class="table-responsive desktop-table-view">
+                <table class="data-table compact-fit-table">
+                  <thead id="compareTableHead"></thead>
+                  <tbody id="compareTableBody"></tbody>
+                </table>
+              </div>
+
+              <div class="mobile-cards-grid" id="compareCardsContainer"></div>
+
+              <div class="pagination-bar" id="comparePaginationBar" hidden>
+                <div class="pagination-info" id="comparePaginationInfo"></div>
+                <div class="pagination-controls" id="comparePaginationControls"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: SETTINGS -->
         <section class="view" id="view-settings">
           <div class="settings-grid">
             <div class="card">
@@ -648,6 +782,10 @@
     <button class="bottom-nav-item" data-view="registrants">
       <i data-lucide="users"></i>
       <span>รายชื่อ</span>
+    </button>
+    <button class="bottom-nav-item" data-view="compare">
+      <i data-lucide="file-check-2"></i>
+      <span>เทียบ PEA</span>
     </button>
     <button class="bottom-nav-item" data-view="settings">
       <i data-lucide="settings"></i>
