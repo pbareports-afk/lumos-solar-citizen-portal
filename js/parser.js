@@ -247,8 +247,8 @@ export function cleanAndNormalizeRecord(rec) {
   // 2. Status
   out.status = normalizeStatus(fixBase(out.status));
 
-  // 3. Full name
-  out.fullName = fixBase(out.fullName).replace(/[่้๊๋]า/g, (m) => m); // keep person names untouched except Sara Am/spaces
+  // 3. Full name (fix doubled Sara Am "ำา" -> "ำ" from Drive OCR)
+  out.fullName = fixBase(out.fullName).replace(/ำา/g, 'ำ');
 
   // 4. Phone or Email
   const rawContact = fixBase(out.phone);
@@ -332,12 +332,12 @@ function normalizeInstallType(val) {
     .replace(/พ[ืี][้]?นด[ิี]น/g, 'พื้นดิน')
     .replace(/เมท[ั]?ล[ชซ][ีิ][ทต]/g, 'เมทัลชีท')
     .replace(/ส[ั]?งกะส[ีิ][่]?/g, 'สังกะสี')
-    .replace(/กระเบ[ืี][้]?องซ[ีิ]แพ[็]?ค/g, 'กระเบื้องซีแพค')
-    .replace(/กระเบ[ืี][้]?องลอนค[ูุ][่]?/g, 'กระเบื้องลอนคู่')
-    .replace(/กระเบ[ืี][้]?อง/g, 'กระเบื้อง')
-    .replace(/บนหลังคา\s*[·•\-\.,]\s*/g, 'บนหลังคา · ')
-    .replace(/บนหลังคา\s+(?=เมทัลชีท|สังกะสี|กระเบื้อง)/g, 'บนหลังคา · ');
-  return v.trim();
+    .replace(/กระเบ[ืี][้่]?อง\s*(?:ซ[ีิ])?\s*แพ[็]?ค/g, 'กระเบื้องซีแพค')
+    .replace(/กระเบ[ืี][้่]?อง\s*ลอนค[ูุ][่]?/g, 'กระเบื้องลอนคู่')
+    .replace(/กระเบ[ืี][้่]?อง/g, 'กระเบื้อง')
+    .replace(/บนหลังคา\s*[·•+\-\.,]\s*/g, 'บนหลังคา · ')
+    .replace(/บนหลังคา\s*(?=เมทัลชีท|สังกะสี|กระเบื้อง|ดาดฟ้า|แผ่น|ไม้)/g, 'บนหลังคา · ');
+  return v.replace(/\s+/g, ' ').trim();
 }
 
 function normalizeSystemSize(val) {
@@ -564,7 +564,7 @@ function extractFullName(lines, requestId, status, phone) {
     if (!line) continue;
     const s = stripToneMarks(line);
     if (s.includes('คาขอติดต่อกลับ') || s.includes('คำขอติดต่อกลับ')) continue;
-    if (s.includes('ผูใหบริการ') || s.includes('โครงการโซลาร') || s.includes('วิธีใชงาน') || s.includes('ออกจากระบบ') || s.includes('หนาหลัก')) continue;
+    if (s.includes('ผูใหบริการ') || s.includes('โครงการโซลาร') || s.includes('วิธีใชงาน') || s.includes('วิธีใชงา') || s.includes('ผูไดรับสิทธิ') || s.includes('ออกจากระบบ') || s.includes('หนาหลัก')) continue;
     if (requestId && line.toUpperCase().includes(requestId)) continue;
     if (status && line === status) continue;
     if (/^[\d\-\s+()📞☎©®•·?]+$/.test(line)) continue;

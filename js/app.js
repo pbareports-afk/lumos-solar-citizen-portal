@@ -286,6 +286,7 @@ async function handleCleanupData() {
   );
 
   const CHECK_FIELDS = [
+    'fullName',
     'status',
     'phone',
     'location',
