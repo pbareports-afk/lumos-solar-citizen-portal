@@ -543,6 +543,19 @@
                 <div>
                   <h2 class="card-title" id="compareFileNameLabel">ผลการเทียบรายชื่อ</h2>
                 </div>
+                <div class="review-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="syncMatchedPeaBtn" title="อัปเดตทับชื่อ-นามสกุล เบอร์ พื้นที่ หลังคา ขนาด สินเชื่อ ของรายการที่ตรงกันด้วยข้อมูลทางการจากไฟล์การไฟฟ้า (คงรหัส CB และสถานะติดต่อเดิมไว้)">
+                    <i data-lucide="refresh-cw"></i>
+                    <span id="syncMatchedPeaBtnText">อัปเดตทับรายการที่ตรงกันด้วยข้อมูล PEA</span>
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm" id="importMissingPeaBtn" title="นำเข้ารายชื่อที่ขาดจากไฟล์การไฟฟ้าเพิ่มลงใน Google Sheet ของ Lumos">
+                    <i data-lucide="user-plus"></i>
+                    <span id="importMissingPeaBtnText">นำเข้ารายชื่อที่ขาดเข้าระบบ</span>
+                  </button>
+                </div>
+              </div>
+
+              <div style="margin-bottom: 12px;">
                 <label class="checkbox-inline">
                   <input type="checkbox" id="compareSameProvOnly" checked />
                   <span>แท็บ "มีเฉพาะใน Lumos" แสดงเฉพาะจังหวัดที่มีในไฟล์การไฟฟ้านี้</span>

@@ -85,6 +85,9 @@ async function bootstrap() {
 
   initCompareModule({
     getLumosRecords: () => allRecords,
+    onDataChanged: async () => {
+      await reloadRecords();
+    },
     showToast
   });
 

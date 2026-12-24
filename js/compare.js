@@ -7,11 +7,13 @@
  * - Exports a 4-sheet Excel comparison report (สรุป, ขาดจากระบบ Lumos, ตรงกันแล้ว, มีเฉพาะใน Lumos)
  */
 import { escapeHtml, renderStatusBadge } from './dashboard.js';
-import { normalizeThaiProvince } from './parser.js';
+import { normalizeThaiProvince, parseLocationParts, parseKwNumber } from './parser.js';
+import { saveRecordsBatch } from './api.js';
 
 const COMPARE_PAGE_SIZE = 10;
 
 let getLumosRecordsFn = () => [];
+let onDataChangedFn = async () => {};
 let showToastFn = () => {};
 
 let lastPeaFileName = '';
@@ -20,8 +22,9 @@ let comparisonResult = null; // { matched: [], missingInLumos: [], onlyInLumosAl
 let activeSubTab = 'missing'; // 'missing' | 'matched' | 'onlyLumos'
 let currentPage = 1;
 
-export function initCompareModule({ getLumosRecords, showToast }) {
+export function initCompareModule({ getLumosRecords, onDataChanged, showToast }) {
   getLumosRecordsFn = getLumosRecords;
+  onDataChangedFn = onDataChanged || (async () => {});
   showToastFn = showToast;
 
   const dropzone = document.getElementById('peaDropzone');
@@ -89,8 +92,10 @@ export function initCompareModule({ getLumosRecords, showToast }) {
     renderCompareTable();
   });
 
-  // Export report button
+  // Export report & Sync-to-Sheet buttons
   document.getElementById('exportCompareExcelBtn')?.addEventListener('click', exportComparisonExcel);
+  document.getElementById('syncMatchedPeaBtn')?.addEventListener('click', handleSyncMatchedFromPea);
+  document.getElementById('importMissingPeaBtn')?.addEventListener('click', handleImportMissingFromPea);
 }
 
 /**
@@ -340,6 +345,14 @@ function updateCompareKpis() {
   setText('tabCountMissing', missingCount.toLocaleString('th-TH'));
   setText('tabCountMatched', matchedCount.toLocaleString('th-TH'));
   setText('tabCountOnlyLumos', onlyLumosCount.toLocaleString('th-TH'));
+
+  setText('syncMatchedPeaBtnText', `อัปเดตทับที่ตรงกันด้วยข้อมูล PEA (${matchedCount.toLocaleString('th-TH')})`);
+  setText('importMissingPeaBtnText', `นำเข้ารายชื่อที่ขาดเข้าระบบ (${missingCount.toLocaleString('th-TH')})`);
+
+  const syncBtn = document.getElementById('syncMatchedPeaBtn');
+  const importBtn = document.getElementById('importMissingPeaBtn');
+  if (syncBtn) syncBtn.disabled = matchedCount === 0;
+  if (importBtn) importBtn.disabled = missingCount === 0;
 }
 
 function getFilteredCompareRows() {
@@ -686,6 +699,177 @@ function renderComparePagination(total, totalPages) {
       }
     });
   });
+}
+
+/**
+ * Merge authoritative PEA Excel fields onto an existing matched Lumos record,
+ * preserving Lumos-specific fields (requestId CB-..., status, callbackTime, confirmDeadline, viewableUntil, interestConfirmedDate).
+ */
+export function buildMergedRecordFromPea(pea, lumos) {
+  const { district, province: addrProv } = parseLocationParts(pea.address);
+  const province = pea.province || addrProv || lumos.province || '';
+  const finalDistrict = district || lumos.district || '';
+  const compactLoc = finalDistrict && province
+    ? `${province.includes('กรุงเทพ') ? 'เขต' : 'อ.'}${finalDistrict} จ.${province}`
+    : (lumos.location || pea.address || '');
+
+  const installType = formatPeaInstallType(pea.installArea, pea.roofType) || lumos.installType || '';
+  const kwNum = parseKwNumber(pea.sizeKw);
+  const systemSize = kwNum > 0 ? `${kwNum} kW` : (lumos.systemSize || 'ยังไม่ระบุ');
+  const bankLoan = formatPeaBankLoan(pea.payment, pea.loanBank) || lumos.bankLoan || '';
+
+  return {
+    requestId: lumos.requestId,
+    status: lumos.status || pea.peaStatus || '',
+    fullName: pea.fullName || lumos.fullName || '',
+    phone: pea.phone || pea.email || lumos.phone || '',
+    location: compactLoc,
+    district: finalDistrict,
+    province,
+    installType,
+    systemSize,
+    systemSizeKw: kwNum > 0 ? kwNum : (Number(lumos.systemSizeKw) || 0),
+    excessPower: pea.excessPower || lumos.excessPower || '',
+    bankLoan,
+    callbackTime: lumos.callbackTime || 'ยังไม่ระบุ',
+    confirmDeadline: lumos.confirmDeadline || '',
+    viewableUntil: lumos.viewableUntil || '',
+    interestConfirmedDate: lumos.interestConfirmedDate || '',
+    provider: lumos.provider || 'บริษัท ลูมอส โซลาร์ จำกัด (P00777)',
+    sourceFile: lumos.sourceFile || `PEA Sync: ${lastPeaFileName}`
+  };
+}
+
+/**
+ * Convert a missing PEA Excel row into a new Lumos record (keyed by PEA-<regId>)
+ */
+export function buildNewRecordFromPea(pea, fileName = '') {
+  const { district, province: addrProv } = parseLocationParts(pea.address);
+  const province = pea.province || addrProv || '';
+  const compactLoc = district && province
+    ? `${province.includes('กรุงเทพ') ? 'เขต' : 'อ.'}${district} จ.${province}`
+    : (pea.address || '');
+
+  const kwNum = parseKwNumber(pea.sizeKw);
+  const regKey = pea.regId ? `PEA-${pea.regId}` : `PEA-${Date.now()}-${pea._rowNum}`;
+
+  return {
+    requestId: regKey,
+    status: pea.peaStatus || 'ได้รับสิทธิ์ (PEA)',
+    fullName: pea.fullName || '',
+    phone: pea.phone || pea.email || '',
+    location: compactLoc,
+    district: district || '',
+    province,
+    installType: formatPeaInstallType(pea.installArea, pea.roofType),
+    systemSize: kwNum > 0 ? `${kwNum} kW` : 'ยังไม่ระบุ',
+    systemSizeKw: kwNum,
+    excessPower: pea.excessPower || '',
+    bankLoan: formatPeaBankLoan(pea.payment, pea.loanBank),
+    callbackTime: 'ยังไม่ระบุ',
+    confirmDeadline: '',
+    viewableUntil: '',
+    interestConfirmedDate: '',
+    provider: 'บริษัท ลูมอส โซลาร์ จำกัด (P00777)',
+    sourceFile: `PEA Excel: ${fileName || lastPeaFileName}`
+  };
+}
+
+function formatPeaInstallType(area, roof) {
+  const a = String(area || '').trim();
+  const r = String(roof || '')
+    .replace(/\s*\(Metal Sheet\)/i, '')
+    .trim();
+  if (a && r) return `${a} · ${r}`;
+  return a || r || '';
+}
+
+function formatPeaBankLoan(payment, bank) {
+  const p = String(payment || '').trim();
+  const b = String(bank || '').trim();
+  if (p.includes('ขอสินเชื่อ')) {
+    return b ? `ขอสินเชื่อ · ${b}` : 'ขอสินเชื่อ';
+  }
+  if (p === 'จ่ายเอง') return 'ไม่ขอสินเชื่อ';
+  return p || '';
+}
+
+async function saveInChunks(records, duplicateMode, onChunkProgress = () => {}) {
+  const CHUNK_SIZE = 120;
+  let inserted = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+    const chunk = records.slice(i, i + CHUNK_SIZE);
+    onChunkProgress(Math.min(i + chunk.length, records.length), records.length);
+    const res = await saveRecordsBatch(chunk, duplicateMode);
+    inserted += res.inserted || 0;
+    updated += res.updated || 0;
+    skipped += res.skipped || 0;
+  }
+
+  return { inserted, updated, skipped };
+}
+
+async function handleSyncMatchedFromPea() {
+  if (!comparisonResult || comparisonResult.matched.length === 0) return;
+
+  const count = comparisonResult.matched.length;
+  const ok = confirm(
+    `ยืนยันอัปเดตทับข้อมูลเดิมใน Google Sheet จำนวน ${count.toLocaleString('th-TH')} รายการ ด้วยข้อมูลทางการจากไฟล์การไฟฟ้า?\n\n` +
+      `• อัปเดต: ชื่อ-นามสกุล, เบอร์/อีเมล, พื้นที่/จังหวัด, รูปแบบหลังคา, ขนาด kW, ขายไฟ, สินเชื่อ\n` +
+      `• คงค่าเดิมไว้: รหัสคำขอ (CB-...), สถานะการติดต่อ, ช่วงเวลาสะดวก, กำหนดติดต่อ`
+  );
+  if (!ok) return;
+
+  const btn = document.getElementById('syncMatchedPeaBtn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const mergedRecords = comparisonResult.matched.map(({ pea, lumos }) => buildMergedRecordFromPea(pea, lumos));
+    const res = await saveInChunks(mergedRecords, 'overwrite', (done, total) => {
+      setText('syncMatchedPeaBtnText', `กำลังอัปเดต ${done}/${total}...`);
+    });
+    showToastFn(`อัปเดตข้อมูลจากไฟล์การไฟฟ้าสำเร็จ! (อัปเดตทับ ${res.updated.toLocaleString('th-TH')} รายการ)`, 'success');
+    await onDataChangedFn();
+  } catch (err) {
+    showToastFn(`อัปเดตไม่สำเร็จ: ${err.message}`, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+    updateCompareKpis();
+  }
+}
+
+async function handleImportMissingFromPea() {
+  if (!comparisonResult || comparisonResult.missingInLumos.length === 0) return;
+
+  const count = comparisonResult.missingInLumos.length;
+  const ok = confirm(
+    `ยืนยันนำเข้ารายชื่อที่ขาดจากไฟล์การไฟฟ้าจำนวน ${count.toLocaleString('th-TH')} รายการ เพิ่มลงใน Google Sheet ของ Lumos?\n\n` +
+      `• ระบบจะสร้างรหัสอ้างอิงเป็น PEA-<เลขที่ลงทะเบียน> เพื่อไม่ให้ซ้ำกัน`
+  );
+  if (!ok) return;
+
+  const btn = document.getElementById('importMissingPeaBtn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const newRecords = comparisonResult.missingInLumos.map(({ pea }) => buildNewRecordFromPea(pea, lastPeaFileName));
+    const res = await saveInChunks(newRecords, 'skip', (done, total) => {
+      setText('importMissingPeaBtnText', `กำลังนำเข้า ${done}/${total}...`);
+    });
+    showToastFn(
+      `นำเข้ารายชื่อจากการไฟฟ้าสำเร็จ! เพิ่มใหม่ ${res.inserted.toLocaleString('th-TH')} รายการ${res.skipped ? `, ข้ามซ้ำ ${res.skipped}` : ''}`,
+      'success'
+    );
+    await onDataChangedFn();
+  } catch (err) {
+    showToastFn(`นำเข้าไม่สำเร็จ: ${err.message}`, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+    updateCompareKpis();
+  }
 }
 
 function exportComparisonExcel() {
